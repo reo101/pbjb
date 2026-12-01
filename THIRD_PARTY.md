@@ -13,25 +13,27 @@ no embedded license notices. The upstream tree has no top-level LICENSE file.
 This migration does not assign a new license to the original project or its assets.
 Resolve redistribution terms with their authors before publishing a binary release.
 
-## Former Git submodules (now Nix flake inputs)
+## Nix-built third-party components (former Git submodules)
 
 Git submodules (`.gitmodules`, `dropbear-hacks`, `linux-pine64`) have been removed.
-Their exact commits are pinned in `flake.nix` and `flake.lock` with `flake = false`
-and built purely by Nix.
+Their replacements are built purely by Nix:
 
-| Flake input | Upstream | Pinned commit | Nix package |
+| Component | Source | Pinned reference | Nix package |
 | --- | --- | --- | --- |
-| `dropbear-hacks` | [ezdiy/dropbear-hacks](https://github.com/ezdiy/dropbear-hacks) | `276f3999acbc63d72c6e7dd56feeef8d9959ab44` | `.#dropbear` |
-| `linux-pine64` | [ezdiy/linux-pine64](https://github.com/ezdiy/linux-pine64) | `466858fe6618d99bef5793da81a4742605448efd` | `.#linux-modules` |
+| Dropbear | Nixpkgs `pkgs.dropbear.src` + `dropbear-patches/pocketbook.patch` | Nixpkgs pinned in `flake.lock` | `.#dropbear` |
+| `linux-pine64` | [ezdiy/linux-pine64](https://github.com/ezdiy/linux-pine64) (`flake = false`) | `466858fe6618d99bef5793da81a4742605448efd` | `.#linux-modules` |
 
-- `.#dropbear` cross-compiles a static ARMv7 musl multicall binary
-  (`dropbear`, `dbclient`, `scp`) using Nixpkgs `pkgsCross.armv7l-hf-multiplatform.pkgsStatic`
-  and installs upstream `LICENSE` to `$out/share/licenses/dropbear/LICENSE`.
+- `.#dropbear` cross-compiles upstream Dropbear (with Ed25519 and RSA-SHA256
+  public-key support) as a static ARMv7 musl multicall binary (`dropbear`,
+  `dbclient`, `scp`) using `pkgsCross.armv7l-hf-multiplatform.pkgsStatic`.
+  `dropbear-patches/pocketbook.patch` preserves `-H` (forced home directory),
+  `-Y` (master password), and `PUBKEY_RELAXED_PERMS` (for FAT-backed
+  `/mnt/ext1/.ssh`), and installs upstream `LICENSE` to
+  `$out/share/licenses/dropbear/LICENSE`.
 - `.#linux-modules` cross-compiles all 77 Linux `3.10.65+` ARMv7 kernel modules
   using the pinned `kernel.org` crosstool GCC 4.9.4 (`x86_64-linux` host) and sorts
   them by dependency depth with `sortmods.sh`. The checked-in `svc/bin/dropbear`
   and `svc/etc/mod/3.10.65+/` artifacts were removed in favor of these Nix outputs.
-
 ## Remaining prebuilt service programs
 
 The other third-party programs in `svc/bin/` are **not** Zig ports and have not yet

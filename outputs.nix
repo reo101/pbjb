@@ -40,17 +40,12 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
           inputs.nixpkgs-lib.follows = "nixpkgs";
         };
 
-        # Former git submodules. Nix fetches and builds these exact revisions.
-        dropbear-hacks = {
-          url = "github:ezdiy/dropbear-hacks/276f3999acbc63d72c6e7dd56feeef8d9959ab44";
-          flake = false;
+          # Former git submodule. Nix fetches and builds this exact revision.
+          linux-pine64 = {
+            url = "github:ezdiy/linux-pine64/466858fe6618d99bef5793da81a4742605448efd";
+            flake = false;
+          };
         };
-
-        linux-pine64 = {
-          url = "github:ezdiy/linux-pine64/466858fe6618d99bef5793da81a4742605448efd";
-          flake = false;
-        };
-      };
     };
 
     debug = true;
@@ -128,57 +123,61 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
         cross = pkgs.pkgsCross.armv7l-hf-multiplatform;
         crossStatic = cross.pkgsStatic;
 
-        # Dropbear fork with the PocketBook master-password and home-directory
-        # options. Build a static multicall binary for the ARMv7 target.
-        dropbear = crossStatic.stdenv.mkDerivation {
-          pname = "pbjb-dropbear";
-          version = "276f399";
-          src = inputs.dropbear-hacks;
-          nativeBuildInputs = [
-            pkgs.autoconf
-            pkgs.automake
-            pkgs.libtool
-          ];
-          preConfigure = "cd src";
-          configureFlags = [
-            "--disable-pam"
-            "--disable-syslog"
-            "--disable-shadow"
-            "--disable-lastlog"
-            "--disable-utmp"
-            "--disable-utmpx"
-            "--disable-wtmp"
-            "--disable-wtmpx"
-            "--disable-loginfunc"
-            "--disable-pututline"
-            "--disable-pututxline"
-            "--disable-zlib"
-            "--enable-static"
-            "--disable-shared"
-          ];
-          CFLAGS =
-            "-std=gnu11 -DPUBKEY_RELAXED_PERMS=1 "
-            + "-DSFTPSERVER_PATH=\\\"/mnt/secure/bin/sftp-server\\\" "
-            + "-DDROPBEAR_PATH_SSH_PROGRAM=\\\"/mnt/secure/bin/ssh\\\" "
-            + "-D__mempcpy=mempcpy -ffunction-sections -fdata-sections";
-          LDFLAGS = "-static -Wl,--gc-sections";
-          makeFlags = [
-            "MULTI=1"
-            "STATIC=1"
-          ];
-          preBuild = ''
-            makeFlagsArray+=(PROGRAMS="dropbear dbclient scp")
-          '';
-          enableParallelBuilding = true;
-          installPhase = ''
-            install -Dm755 dropbearmulti $out/bin/dropbear
-            install -Dm644 LICENSE $out/share/licenses/dropbear/LICENSE
-          '';
-          meta = {
-            description = "Dropbear SSH fork for PocketBook firmware";
-            platforms = lib.platforms.linux;
-          };
-        };
+          # Upstream Dropbear from nixpkgs with a minimal PocketBook patch for
+          # -H (forced home directory), -Y (master password), and relaxed
+          # authorized_keys permissions on FAT-backed /mnt/ext1/.ssh.
+          mkDropbear =
+            targetPkgs:
+            targetPkgs.stdenv.mkDerivation {
+              pname = "pbjb-dropbear";
+              version = pkgs.dropbear.version;
+              src = pkgs.dropbear.src;
+              patches = [ ./dropbear-patches/pocketbook.patch ];
+              configureFlags = [
+                "--disable-syslog"
+                "--disable-shadow"
+                "--disable-lastlog"
+                "--disable-utmp"
+                "--disable-utmpx"
+                "--disable-wtmp"
+                "--disable-wtmpx"
+                "--disable-loginfunc"
+                "--disable-pututline"
+                "--disable-pututxline"
+                "--disable-zlib"
+                "--enable-bundled-libtom"
+                "--enable-static"
+              ];
+              CFLAGS = "-ffunction-sections -fdata-sections";
+              LDFLAGS = "-static -Wl,--gc-sections";
+              postConfigure = ''
+                cat > localoptions.h <<'EOF'
+                #define PUBKEY_RELAXED_PERMS 1
+                #define SFTPSERVER_PATH "/mnt/secure/bin/sftp-server"
+                #define DROPBEAR_PATH_SSH_PROGRAM "/mnt/secure/bin/ssh"
+                #define DROPBEAR_REEXEC 0
+                EOF
+              '';
+              makeFlags = [
+                "MULTI=1"
+                "STATIC=1"
+              ];
+              preBuild = ''
+                makeFlagsArray+=(PROGRAMS="dropbear dbclient scp")
+              '';
+              enableParallelBuilding = true;
+              installPhase = ''
+                install -Dm755 dropbearmulti $out/bin/dropbear
+                install -Dm644 LICENSE $out/share/licenses/dropbear/LICENSE
+              '';
+              meta = {
+                description = "Dropbear SSH server with PocketBook patches and Ed25519 support";
+                platforms = lib.platforms.linux;
+              };
+            };
+
+          dropbear = mkDropbear crossStatic;
+          dropbearHost = mkDropbear pkgs.pkgsStatic;
 
         # Legacy MPFR 3.1.6 provides libmpfr.so.4 required by kernel.org GCC 4.9.4.
         mpfr3 = pkgs.stdenv.mkDerivation {
@@ -313,6 +312,9 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
                   readelf -h ${dropbear}/bin/dropbear | grep -q 'Machine:.*ARM'
                   ! readelf -l ${dropbear}/bin/dropbear | grep -q INTERP
                   ! readelf -d ${dropbear}/bin/dropbear | grep -q NEEDED
+                  ${dropbearHost}/bin/dropbear -Q sig | grep -qx 'ssh-ed25519'
+                  ${dropbearHost}/bin/dropbear -h 2>&1 | grep -q -- '-H homepath'
+                  ${dropbearHost}/bin/dropbear -h 2>&1 | grep -q -- '-Y password'
                   touch $out
                 '';
           }

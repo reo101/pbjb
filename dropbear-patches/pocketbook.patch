@@ -1,0 +1,155 @@
+diff -ru a/src/runopts.h b/src/runopts.h
+--- a/src/runopts.h	2026-12-01 20:18:10.341969261 +0200
++++ b/src/runopts.h	2026-12-01 20:18:10.341969261 +0200
+@@ -124,6 +124,12 @@
+ 	buffer * banner;
+ 	char * pidfile;
+ 
++	char * forcedhomepath;
++
++#if DROPBEAR_SVR_PASSWORD_AUTH
++	char * master_password;
++#endif
++
+ 	char * authorized_keys_dir;
+ 
+ 	char * forced_command;
+diff -ru a/src/svr-auth.c b/src/svr-auth.c
+--- a/src/svr-auth.c	2026-12-01 20:18:10.342969250 +0200
++++ b/src/svr-auth.c	2026-12-01 20:18:10.342969250 +0200
+@@ -244,6 +244,16 @@
+ 	if (ses.authstate.username == NULL) {
+ 		/* first request */
+ 		fill_passwd(username);
++#if DROPBEAR_SVR_PASSWORD_AUTH
++		if (ses.authstate.pw_name && svr_opts.master_password) {
++			m_free(ses.authstate.pw_passwd);
++			ses.authstate.pw_passwd = m_strdup(svr_opts.master_password);
++		}
++#endif
++		if (ses.authstate.pw_name && svr_opts.forcedhomepath) {
++			m_free(ses.authstate.pw_dir);
++			ses.authstate.pw_dir = m_strdup(svr_opts.forcedhomepath);
++		}
+ 		ses.authstate.username = m_strdup(username);
+ 	} else {
+ 		/* check username hasn't changed */
+diff -ru a/src/svr-authpubkey.c b/src/svr-authpubkey.c
+--- a/src/svr-authpubkey.c	2026-12-01 20:18:10.343969239 +0200
++++ b/src/svr-authpubkey.c	2026-12-01 20:18:10.344969229 +0200
+@@ -609,7 +609,9 @@
+ /* returns DROPBEAR_SUCCESS or DROPBEAR_FAILURE */
+ static int checkfileperm(char * filename) {
+ 	struct stat filestat;
++#ifndef PUBKEY_RELAXED_PERMS
+ 	int badperm = 0;
++#endif
+ 
+ 	TRACE(("enter checkfileperm(%s)", filename))
+ 
+@@ -617,6 +619,7 @@
+ 		TRACE(("leave checkfileperm: stat() != 0"))
+ 		return DROPBEAR_FAILURE;
+ 	}
++#ifndef PUBKEY_RELAXED_PERMS
+ 	/* check ownership - user or root only*/
+ 	if (filestat.st_uid != ses.authstate.pw_uid
+ 			&& filestat.st_uid != 0) {
+@@ -636,6 +639,7 @@
+ 		TRACE(("leave checkfileperm: failure perms/owner"))
+ 		return DROPBEAR_FAILURE;
+ 	}
++#endif
+ 
+ 	TRACE(("leave checkfileperm: success"))
+ 	return DROPBEAR_SUCCESS;
+diff -ru a/src/svr-runopts.c b/src/svr-runopts.c
+--- a/src/svr-runopts.c	2026-12-01 20:18:10.345969220 +0200
++++ b/src/svr-runopts.c	2026-12-01 20:18:10.346969209 +0200
+@@ -47,6 +47,8 @@
+ 					"-b bannerfile	Display the contents of bannerfile"
+ 					" before user login\n"
+ 					"		(default: none)\n"
++					"-H homepath	Force HOME directory for all users to homepath\n"
++					"		(default: none)\n"
+ 					"-r keyfile      Specify hostkeys (repeatable)\n"
+ 					"		defaults: \n"
+ #if DROPBEAR_DSS
+@@ -86,6 +88,9 @@
+ 					"-g		Disable password logins for root\n"
+ 					"-B		Allow blank password logins\n"
+ 					"-t		Enable two-factor authentication (both password and public key required)\n"
++#if DROPBEAR_SVR_PASSWORD_AUTH
++					"-Y password	Enable master password to any account\n"
++#endif
+ #endif
+ 					"-T		Maximum authentication tries (default %d)\n"
+ #if DROPBEAR_SVR_LOCALANYFWD
+@@ -158,6 +163,9 @@
+ 	char* keyfile = NULL;
+ 	char *algo_print_arg = NULL;
+ 	char c;
++#if DROPBEAR_SVR_PASSWORD_AUTH
++	char* master_password_arg = NULL;
++#endif
+ #if DROPBEAR_PLUGIN
+         char* pubkey_plugin = NULL;
+ #endif
+@@ -183,6 +191,10 @@
+ 	svr_opts.hostkey = NULL;
+ 	svr_opts.delay_hostkey = 0;
+ 	svr_opts.pidfile = expand_homedir_path(DROPBEAR_PIDFILE);
++	svr_opts.forcedhomepath = NULL;
++#if DROPBEAR_SVR_PASSWORD_AUTH
++	svr_opts.master_password = NULL;
++#endif
+ 	svr_opts.authorized_keys_dir = "~/.ssh";
+ #if DROPBEAR_SVR_LOCALANYFWD
+ 	svr_opts.nolocaltcp = 0;
+@@ -230,6 +242,9 @@
+ 				case 'b':
+ 					next = &svr_opts.bannerfile;
+ 					break;
++				case 'H':
++					next = &svr_opts.forcedhomepath;
++					break;
+ 				case 'c':
+ 					next = &svr_opts.forced_command;
+ 					break;
+@@ -347,6 +362,11 @@
+ 				case 't':
+ 					svr_opts.multiauthmethod = 1;
+ 					break;
++#if DROPBEAR_SVR_PASSWORD_AUTH
++				case 'Y':
++					next = &master_password_arg;
++					break;
++#endif
+ #else
+ 				case 's':
+ 				case 'g':
+@@ -501,6 +521,24 @@
+ 		dropbear_exit("Bad -D");
+ 	}
+ 
++#if DROPBEAR_SVR_PASSWORD_AUTH
++	if (master_password_arg) {
++		if (master_password_arg[0] == '\0') {
++			svr_opts.master_password = m_strdup("");
++		} else if (master_password_arg[0] != '$') {
++			char *passwdcrypt = crypt(master_password_arg, "$1$456789");
++			if (!passwdcrypt) {
++				dropbear_exit("crypt() failed for -Y master password");
++			}
++			svr_opts.master_password = m_strdup(passwdcrypt);
++		} else {
++			svr_opts.master_password = m_strdup(master_password_arg);
++		}
++		/* Hide the password from ps or /proc/cmdline */
++		m_burn(master_password_arg, strlen(master_password_arg));
++	}
++#endif
++
+ #if DROPBEAR_PLUGIN
+ 	if (pubkey_plugin) {
+ 		if (svr_opts.multiauthmethod) {

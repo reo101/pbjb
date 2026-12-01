@@ -9,10 +9,6 @@
   };
 
   inputs = {
-    dropbear-hacks = {
-      url = "github:ezdiy/dropbear-hacks/276f3999acbc63d72c6e7dd56feeef8d9959ab44";
-      flake = false;
-    };
     flake-file.url = "github:denful/flake-file";
     flake-parts = {
       url = "github:hercules-ci/flake-parts";

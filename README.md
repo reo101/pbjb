@@ -5,7 +5,7 @@ packaged and built with Nix. The original project is [ezdiy/pbjb](https://github
 
 ## Build and test
 
-Use Nix on Linux. The flake pins Nixpkgs (with Zig 0.17.1), `dropbear-hacks`,
+Use Nix on Linux. The flake pins Nixpkgs (with Zig 0.17.1 and upstream Dropbear)
 and `linux-pine64` without Git submodules.
 
 ```console
@@ -22,7 +22,7 @@ nix flake check
 | --- | --- |
 | `.#default` | Host Zig utilities and offline installers (`bin/`) |
 | `.#armv7` | Static ARMv7 (`arm-linux.3.10.65-musleabihf`, Cortex-A7) Zig binaries (`armv7/bin/`) |
-| `.#dropbear` | Static ARMv7 multicall Dropbear (`dropbear`, `dbclient`, `scp`) |
+| `.#dropbear` | Static ARMv7 multicall Dropbear (`dropbear`, `dbclient`, `scp`) with Ed25519 support |
 | `.#linux-modules` | Sorted Linux `3.10.65+` ARMv7 kernel modules (`1/` through `4/`) |
 | `.#services` | Complete service tree combining `svc/`, `.#dropbear`, and `.#linux-modules` |
 | `.#bundle` | Offline installer bundle with `services/`, `jailbreak/`, and ARMv7 installers |
@@ -115,12 +115,12 @@ immutable flags, bind mounts, reboot actions, and automatic removal of unmanaged
 legacy installations are outside this port. No device activation was tested.
 
 Samba, Dropbear, Linux, and the other service programs are third-party dependencies.
-They have **not** been translated to Zig. Dropbear (`dropbear-hacks`) and the
-Linux `3.10.65+` kernel modules (`linux-pine64`) are fetched as flake inputs and
-built purely by Nix. The service startup shell scripts, service configuration,
-terminal data, Samba patches, and remaining third-party executables are preserved
-under `svc/` and `samba-patches/`. See [THIRD_PARTY.md](THIRD_PARTY.md) for
-versions and remaining scope.
+They have **not** been translated to Zig. Dropbear (from Nixpkgs with
+`dropbear-patches/pocketbook.patch`) and the Linux `3.10.65+` kernel modules
+(`linux-pine64`) are built purely by Nix. The service startup shell scripts,
+service configuration, terminal data, Samba patches, and remaining third-party
+executables are preserved under `svc/` and `samba-patches/`. See
+[THIRD_PARTY.md](THIRD_PARTY.md) for versions and remaining scope.
 
 Generate the historical Lighttpd module header with `zig build lighttpd-header`
 inside `nix develop`.
