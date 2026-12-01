@@ -39,6 +39,17 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
           url = "github:hercules-ci/flake-parts";
           inputs.nixpkgs-lib.follows = "nixpkgs";
         };
+
+        # Former git submodules. Nix fetches and builds these exact revisions.
+        dropbear-hacks = {
+          url = "github:ezdiy/dropbear-hacks/276f3999acbc63d72c6e7dd56feeef8d9959ab44";
+          flake = false;
+        };
+
+        linux-pine64 = {
+          url = "github:ezdiy/linux-pine64/466858fe6618d99bef5793da81a4742605448efd";
+          flake = false;
+        };
       };
     };
 
@@ -113,6 +124,162 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
             runHook postBuild
           '';
         });
+
+        cross = pkgs.pkgsCross.armv7l-hf-multiplatform;
+        crossStatic = cross.pkgsStatic;
+
+        # Dropbear fork with the PocketBook master-password and home-directory
+        # options. Build a static multicall binary for the ARMv7 target.
+        dropbear = crossStatic.stdenv.mkDerivation {
+          pname = "pbjb-dropbear";
+          version = "276f399";
+          src = inputs.dropbear-hacks;
+          nativeBuildInputs = [
+            pkgs.autoconf
+            pkgs.automake
+            pkgs.libtool
+          ];
+          preConfigure = "cd src";
+          configureFlags = [
+            "--disable-pam"
+            "--disable-syslog"
+            "--disable-shadow"
+            "--disable-lastlog"
+            "--disable-utmp"
+            "--disable-utmpx"
+            "--disable-wtmp"
+            "--disable-wtmpx"
+            "--disable-loginfunc"
+            "--disable-pututline"
+            "--disable-pututxline"
+            "--disable-zlib"
+            "--enable-static"
+            "--disable-shared"
+          ];
+          CFLAGS =
+            "-std=gnu11 -DPUBKEY_RELAXED_PERMS=1 "
+            + "-DSFTPSERVER_PATH=\\\"/mnt/secure/bin/sftp-server\\\" "
+            + "-DDROPBEAR_PATH_SSH_PROGRAM=\\\"/mnt/secure/bin/ssh\\\" "
+            + "-D__mempcpy=mempcpy -ffunction-sections -fdata-sections";
+          LDFLAGS = "-static -Wl,--gc-sections";
+          makeFlags = [
+            "MULTI=1"
+            "STATIC=1"
+          ];
+          preBuild = ''
+            makeFlagsArray+=(PROGRAMS="dropbear dbclient scp")
+          '';
+          enableParallelBuilding = true;
+          installPhase = ''
+            install -Dm755 dropbearmulti $out/bin/dropbear
+            install -Dm644 LICENSE $out/share/licenses/dropbear/LICENSE
+          '';
+          meta = {
+            description = "Dropbear SSH fork for PocketBook firmware";
+            platforms = lib.platforms.linux;
+          };
+        };
+
+        # Legacy MPFR 3.1.6 provides libmpfr.so.4 required by kernel.org GCC 4.9.4.
+        mpfr3 = pkgs.stdenv.mkDerivation {
+          pname = "mpfr";
+          version = "3.1.6";
+          src = pkgs.fetchurl {
+            url = "https://ftp.gnu.org/gnu/mpfr/mpfr-3.1.6.tar.xz";
+            hash = "sha256-emKsGgRAhhT8zcUG5IRLEM8K0sKxZ3CX+PNdOhNEqVA=";
+          };
+          buildInputs = [ pkgs.gmp ];
+          enableParallelBuilding = true;
+        };
+
+        # GCC 4.9.4 from kernel.org crosstool matches the 2015 Linux 3.10.65
+        # Kbuild expectations and avoids modern GCC/Kbuild incompatibilities.
+        kernelToolchain = pkgs.stdenv.mkDerivation {
+          pname = "gcc-arm-linux-gnueabi";
+          version = "4.9.4";
+          src = pkgs.fetchurl {
+            url = "https://mirrors.edge.kernel.org/pub/tools/crosstool/files/bin/x86_64/4.9.4/x86_64-gcc-4.9.4-nolibc-arm-linux-gnueabi.tar.xz";
+            hash = "sha256-30u6+4CPbVXby5g5BBk6VKkIJRU6NV50cX//mjAWFjA=";
+          };
+          nativeBuildInputs = [ pkgs.autoPatchelfHook ];
+          buildInputs = [
+            pkgs.stdenv.cc.cc.lib
+            pkgs.zlib
+            pkgs.gmp
+            mpfr3
+            pkgs.libmpc
+          ];
+          dontConfigure = true;
+          dontBuild = true;
+          dontStrip = true;
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out
+            cp -a arm-linux-gnueabi/. $out/
+            rm -rf $out/share
+            runHook postInstall
+          '';
+        };
+
+        # Build the pinned 3.10.65 kernel modules and sort them by dependency
+        # depth, matching sortmods.sh and the old svc/etc/mod layout.
+        linuxModules = pkgs.stdenv.mkDerivation {
+          pname = "pbjb-linux-modules";
+          version = "3.10.65";
+          src = inputs.linux-pine64;
+          nativeBuildInputs = with pkgs; [
+            bc
+            flex
+            bison
+            perl
+            openssl
+            gzip
+            binutils
+            kernelToolchain
+          ];
+          dontConfigure = true;
+          buildPhase = ''
+            runHook preBuild
+            make ARCH=arm CROSS_COMPILE=arm-linux-gnueabi- LOCALVERSION=+ HOSTCFLAGS="-fcommon" -j$NIX_BUILD_CORES modules
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            bash sortmods.sh
+            mkdir -p $out
+            cp -R mod/. $out/
+            runHook postInstall
+          '';
+          enableParallelBuilding = true;
+          dontStrip = true;
+          dontPatchELF = true;
+          meta = {
+            description = "Linux 3.10.65 PocketBook modules sorted by dependency depth";
+            platforms = [ "x86_64-linux" ];
+          };
+        };
+
+        # Complete service tree combining preserved svc/ assets with Nix-built
+        # Dropbear and Linux 3.10.65+ modules.
+        services = pkgs.runCommand "pbjb-services" { } ''
+          mkdir -p $out
+          cp -a ${./svc}/. $out/
+          chmod -R u+w $out
+          install -Dm755 ${dropbear}/bin/dropbear $out/bin/dropbear
+          mkdir -p $out/etc/mod/3.10.65+
+          cp -a ${linuxModules}/. $out/etc/mod/3.10.65+/
+        '';
+
+        bundle = pkgs.runCommand "pbjb-bundle" { } ''
+          mkdir -p $out/services $out/jailbreak
+          cp -a ${services}/. $out/services/
+          chmod -R u+w $out/services
+          install -Dm755 ${armPackage}/armv7/bin/ntlmhash $out/services/bin/ntlmhash
+          install -Dm755 ${armPackage}/armv7/bin/su $out/jailbreak/su
+          install -Dm755 ${armPackage}/armv7/bin/jailbreak $out/jailbreak/jailbreak
+          install -Dm755 ${armPackage}/armv7/bin/jailbreak-installer $out/jailbreak-installer
+          install -Dm755 ${armPackage}/armv7/bin/services-installer $out/services-installer
+        '';
       in
       {
         devShells.default = pkgs.mkShell {
@@ -122,14 +289,47 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
             pkgs.binutils
           ];
         };
-        packages = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-          default = package;
-          armv7 = armPackage;
-        };
-        checks = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-          host = package;
-          armv7 = armPackage;
-        };
+        packages =
+          lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+            default = package;
+            armv7 = armPackage;
+            dropbear = dropbear;
+          }
+          // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+            linux-modules = linuxModules;
+            services = services;
+            bundle = bundle;
+          };
+        checks =
+          lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+            host = package;
+            armv7 = armPackage;
+            dropbear =
+              pkgs.runCommand "check-dropbear"
+                {
+                  nativeBuildInputs = [ pkgs.binutils ];
+                }
+                ''
+                  readelf -h ${dropbear}/bin/dropbear | grep -q 'Machine:.*ARM'
+                  ! readelf -l ${dropbear}/bin/dropbear | grep -q INTERP
+                  ! readelf -d ${dropbear}/bin/dropbear | grep -q NEEDED
+                  touch $out
+                '';
+          }
+          // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+            linux-modules =
+              pkgs.runCommand "check-linux-modules"
+                {
+                  nativeBuildInputs = [ pkgs.gzip ];
+                }
+                ''
+                  count=$(find ${linuxModules} -name '*.ko.gz' | wc -l)
+                  test "$count" -eq 77
+                  gzip -dc ${linuxModules}/1/fuse.ko.gz | tr '\0' '\n' | grep -q 'vermagic=3.10.65+ SMP mod_unload ARMv7 p2v8 '
+                  touch $out
+                '';
+            bundle = bundle;
+          };
       };
 
     flake = {

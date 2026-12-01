@@ -1,5 +1,22 @@
 {
   "nodes": {
+    "dropbear-hacks": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1575799555,
+        "narHash": "sha256-vnvikYW+oP7fQMqcz07MYlo9PLNo4kpBhH0mBjtu4S8=",
+        "owner": "ezdiy",
+        "repo": "dropbear-hacks",
+        "rev": "276f3999acbc63d72c6e7dd56feeef8d9959ab44",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ezdiy",
+        "repo": "dropbear-hacks",
+        "rev": "276f3999acbc63d72c6e7dd56feeef8d9959ab44",
+        "type": "github"
+      }
+    },
     "flake-file": {
       "locked": {
         "lastModified": 1792905615,
@@ -35,6 +52,23 @@
         "type": "github"
       }
     },
+    "linux-pine64": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1598029366,
+        "narHash": "sha256-ffEZFPPUbAemLXZOddrKTnpPMwlg8T6d5ipZKcf1k58=",
+        "owner": "ezdiy",
+        "repo": "linux-pine64",
+        "rev": "466858fe6618d99bef5793da81a4742605448efd",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ezdiy",
+        "repo": "linux-pine64",
+        "rev": "466858fe6618d99bef5793da81a4742605448efd",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1795911899,
@@ -53,8 +87,10 @@
     },
     "root": {
       "inputs": {
+        "dropbear-hacks": "dropbear-hacks",
         "flake-file": "flake-file",
         "flake-parts": "flake-parts",
+        "linux-pine64": "linux-pine64",
         "nixpkgs": "nixpkgs",
         "systems": "systems"
       }

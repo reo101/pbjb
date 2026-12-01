@@ -13,31 +13,35 @@ no embedded license notices. The upstream tree has no top-level LICENSE file.
 This migration does not assign a new license to the original project or its assets.
 Resolve redistribution terms with their authors before publishing a binary release.
 
-## Submodules
+## Former Git submodules (now Nix flake inputs)
 
-Both submodule directories were uninitialized at the start of this migration.
-Their recorded revisions and URLs are preserved. They are not required for the
-first-party Zig build or its tests. Their full source trees were not fetched or built.
+Git submodules (`.gitmodules`, `dropbear-hacks`, `linux-pine64`) have been removed.
+Their exact commits are pinned in `flake.nix` and `flake.lock` with `flake = false`
+and built purely by Nix.
 
-| Directory | Upstream | Recorded commit | Role |
+| Flake input | Upstream | Pinned commit | Nix package |
 | --- | --- | --- | --- |
-| `dropbear-hacks` | [ezdiy/dropbear-hacks](https://github.com/ezdiy/dropbear-hacks) | `276f3999acbc63d72c6e7dd56feeef8d9959ab44` | Dropbear SSH service changes |
-| `linux-pine64` | [ezdiy/linux-pine64](https://github.com/ezdiy/linux-pine64) | `466858fe6618d99bef5793da81a4742605448efd` | Kernel and module build inputs |
+| `dropbear-hacks` | [ezdiy/dropbear-hacks](https://github.com/ezdiy/dropbear-hacks) | `276f3999acbc63d72c6e7dd56feeef8d9959ab44` | `.#dropbear` |
+| `linux-pine64` | [ezdiy/linux-pine64](https://github.com/ezdiy/linux-pine64) | `466858fe6618d99bef5793da81a4742605448efd` | `.#linux-modules` |
 
-Keep the upstream license files when initializing or distributing these trees.
-The `.gitmodules` URLs and Git links identify the source revisions. The historical
-`depth` entry is retained from upstream.
+- `.#dropbear` cross-compiles a static ARMv7 musl multicall binary
+  (`dropbear`, `dbclient`, `scp`) using Nixpkgs `pkgsCross.armv7l-hf-multiplatform.pkgsStatic`
+  and installs upstream `LICENSE` to `$out/share/licenses/dropbear/LICENSE`.
+- `.#linux-modules` cross-compiles all 77 Linux `3.10.65+` ARMv7 kernel modules
+  using the pinned `kernel.org` crosstool GCC 4.9.4 (`x86_64-linux` host) and sorts
+  them by dependency depth with `sortmods.sh`. The checked-in `svc/bin/dropbear`
+  and `svc/etc/mod/3.10.65+/` artifacts were removed in favor of these Nix outputs.
 
-## Preserved service programs
+## Remaining prebuilt service programs
 
-These are third-party programs, not Zig ports. The versions below are the versions
-in the historical Makefile recipes. They are **not verified provenance claims for
-the checked-in ELF files**. Matching every bundled binary to its exact source and
-build flags requires a separate reproducibility and license audit.
+The other third-party programs in `svc/bin/` are **not** Zig ports and have not yet
+been translated to pure Nix builds. The versions below come from the historical
+build recipes and are **not verified provenance claims for the checked-in ELF files**.
+Matching every bundled binary to its exact source and build flags requires a
+separate reproducibility and license audit.
 
-| Program | Historical recipe version or source | Use |
+| Program | Historical recipe version | Use |
 | --- | --- | --- |
-| Dropbear | Pinned `dropbear-hacks` submodule | `dropbear`, `ssh`, `scp` |
 | Samba | 3.6.25 plus `samba-patches/` | `smbd`, `nmbd`, `smbpasswd` |
 | ProFTPD | 1.3.5e | FTP service |
 | iptables | 1.8.3 | Firewall, save/restore links |
@@ -48,30 +52,24 @@ build flags requires a separate reproducibility and license audit.
 | PowerTOP | 2.10 | Power diagnostics |
 | nano | 4.6 | Editor |
 | lftp | 4.8.4 | Transfer client |
-| Linux modules | Assets for `3.10.65+` | Network, filesystem, crypto and character sets |
 
-See the source URLs and compiler options in `Makefile`. The historical builds use
-both a Bootlin ARMv7 musl toolchain and the PocketBook SDK5 toolchain. Some programs
-need SDK libraries such as ncurses, OpenSSL, zlib, or libnl. Those libraries are
-outside the first-party Zig/Nix package.
+The historical `Makefile` was removed so Nix is the single build entry point.
+Some of the remaining third-party programs originally depended on PocketBook SDK5
+libraries (ncurses, OpenSSL, zlib, libnl) and require dedicated Nix cross-build
+recipes to replace the remaining checked-in binaries.
 
-Historical toolchain sources:
+Historical toolchain references:
 
 - [Bootlin ARMv7 toolchain](https://toolchains.bootlin.com/downloads/releases/toolchains/armv7-eabihf/tarballs/armv7-eabihf--musl--stable-2018.11-1.tar.bz2)
 - [PocketBook SDK5](https://github.com/ezdiy/pocketbook-sdk5)
-
-The optional `make third-party` and `make modules` recipes retain their old URLs,
-patches, and flags. These recipes do not provide a current secure supply chain or a
-verified service rebuild. They may need external toolchains, obsolete libraries,
-and repairs to old download sites. They are explicit opt-in targets.
-
 ## Preserved assets and runtime requirements
 
 - `samba-patches/` includes upstream security patches and local size/configuration
   changes. Preserve their copyright and license text.
-- `svc/etc/mod/` contains compressed binary kernel modules. Preserve them with the
-  matching kernel source and its license obligations. Static helper builds do not
-  prove kernel-module compatibility.
+- `svc/etc/mod/` is populated at build time by `.#linux-modules` inside `.#services`
+  and `.#bundle`. Preserve matching kernel source and license obligations when
+  distributing binary modules. Static helper builds do not prove kernel-module
+  compatibility on target hardware.
 - `svc/etc/terminfo/` contains compiled terminal descriptions and symlinks.
 - `svc/etc/`, `svc/.profile`, `svc/.config/`, `svc/.ssh`, `svc/bin/*.sh`,
   `svc/bin/*.app`, and `svc/runonce/` contain runtime configuration and shell scripts.

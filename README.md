@@ -1,45 +1,46 @@
 # pbjb
 
-Zig 0.17.1 ports of the first-party PocketBook utilities and offline installers.
-The original project is [ezdiy/pbjb](https://github.com/ezdiy/pbjb).
+Zig 0.17.1 ports of the first-party PocketBook utilities and offline installers,
+packaged and built with Nix. The original project is [ezdiy/pbjb](https://github.com/ezdiy/pbjb).
 
 ## Build and test
 
-Use Linux and exactly Zig 0.17.1. With Nix, enter the existing flake development shell:
+Use Nix on Linux. The flake pins Nixpkgs (with Zig 0.17.1), `dropbear-hacks`,
+and `linux-pine64` without Git submodules.
+
+```console
+nix build .#default
+nix build .#armv7
+nix build .#dropbear
+nix build .#linux-modules
+nix build .#services
+nix build .#bundle
+nix flake check
+```
+
+| Flake package | Output |
+| --- | --- |
+| `.#default` | Host Zig utilities and offline installers (`bin/`) |
+| `.#armv7` | Static ARMv7 (`arm-linux.3.10.65-musleabihf`, Cortex-A7) Zig binaries (`armv7/bin/`) |
+| `.#dropbear` | Static ARMv7 multicall Dropbear (`dropbear`, `dbclient`, `scp`) |
+| `.#linux-modules` | Sorted Linux `3.10.65+` ARMv7 kernel modules (`1/` through `4/`) |
+| `.#services` | Complete service tree combining `svc/`, `.#dropbear`, and `.#linux-modules` |
+| `.#bundle` | Offline installer bundle with `services/`, `jailbreak/`, and ARMv7 installers |
+
+For interactive Zig development, enter the flake shell:
 
 ```console
 nix develop
-zig version
 zig build
 zig build test fmt
 zig build arm
 ```
 
-Find host programs in `zig-out/bin/`. Find static ARMv7 programs in
-`zig-out/armv7/bin/`. The `arm` step uses `arm-linux.3.10.65-musleabihf`, Cortex-A7,
-and safe optimization. It only compiles and installs files into the output directory.
-The `test` step always runs host tests, even with an explicit cross target.
-
-For an explicit cross build:
-
-```console
-zig build -Dtarget=arm-linux.3.10.65-musleabihf -Dcpu=cortex_a7 -Doptimize=safe
-```
-
-The Makefile aliases are `make`, `make test`, and `make arm`. Build the host and ARM
-Nix packages, with their tests, using:
-
-```console
-nix build .#default
-nix build .#armv7
-nix flake check
-```
-
-The lock file pins Nixpkgs with Zig 0.17.1. The Nix source set contains the Zig
-programs, build inputs, and documentation. It excludes bundled service executables.
-Packages and checks support Linux. Development shells follow the template's system list.
-No external Zig packages or source downloads are needed for the utility build.
-
+The `test` step runs host tests only. `nix flake check` verifies host builds,
+Zig tests, formatting, static ARMv7 ELF attributes, Dropbear, kernel module
+vermagic, and the full bundle. `.#linux-modules`, `.#services`, and `.#bundle`
+require `x86_64-linux` because the kernel build uses the prebuilt `x86_64`
+GCC 4.9.4 ARM cross-compiler from `kernel.org`.
 ## Programs
 
 | Program | Source | Purpose |
@@ -66,28 +67,28 @@ Create a separate, inactive filesystem tree with the firmware settings array at
 `mnt/ext1/system/config/settings/settings.json`. Pass an absolute path to this tree.
 The programs reject `/`, protected top-level paths, and symlink path components.
 
-Assemble payload directories without running any target program:
+Build the host installers and the ARM payload bundle with Nix:
 
 ```console
-make bundle
+nix build .#default -o result-host
+nix build .#bundle -o result-bundle
 ```
 
-Find the ARM installers in `zig-out/bundle/`. The `services/` payload contains the
-preserved `svc/` assets plus the new ARM `ntlmhash`. The `jailbreak/` payload contains
-the new ARM `su` and `jailbreak`. For host-side offline installation, use the host
-installer with these ARM payloads. For example, with an existing disposable image
-at `/home/user/pbjb-image`:
+`result-bundle/services/` contains the preserved `svc/` assets, the Nix-built
+ARMv7 `dropbear` and `3.10.65+` kernel modules, and the ARMv7 Zig `ntlmhash`.
+`result-bundle/jailbreak/` contains the ARMv7 Zig `su` and `jailbreak`.
+For host-side offline installation on an existing disposable image at
+`/home/user/pbjb-image`:
 
 ```console
-zig-out/bin/services-installer plan --root /home/user/pbjb-image
-zig-out/bin/services-installer install --root /home/user/pbjb-image --payload zig-out/bundle/services --confirm
-zig-out/bin/services-installer uninstall --root /home/user/pbjb-image --confirm
+result-host/bin/services-installer plan --root /home/user/pbjb-image
+result-host/bin/services-installer install --root /home/user/pbjb-image --payload result-bundle/services --confirm
+result-host/bin/services-installer uninstall --root /home/user/pbjb-image --confirm
 ```
 
-Use the same commands with `jailbreak-installer` and `--payload zig-out/bundle/jailbreak`
+Use the same commands with `jailbreak-installer` and `--payload result-bundle/jailbreak`
 to stage or remove files under `var/tmp/pbjb-jailbreak/` in that image. Staging uses
 mode 0755, without setuid or immutable bits.
-
 Service installation copies files and symlinks, preserves top-level `etc/firewall`,
 `*passwd`, and `*.conf`, and saves copies under `mnt/secure/.pbjb-config-backup/`.
 It generates JSON controls from the second-line `##` descriptions in `etc/init.d/`.
@@ -114,15 +115,15 @@ immutable flags, bind mounts, reboot actions, and automatic removal of unmanaged
 legacy installations are outside this port. No device activation was tested.
 
 Samba, Dropbear, Linux, and the other service programs are third-party dependencies.
-They have **not** been translated to Zig. The service startup shell scripts, service
-configuration, kernel modules, terminal data, patches, and third-party executables
-are preserved. See [THIRD_PARTY.md](THIRD_PARTY.md) for versions and remaining work.
+They have **not** been translated to Zig. Dropbear (`dropbear-hacks`) and the
+Linux `3.10.65+` kernel modules (`linux-pine64`) are fetched as flake inputs and
+built purely by Nix. The service startup shell scripts, service configuration,
+terminal data, Samba patches, and remaining third-party executables are preserved
+under `svc/` and `samba-patches/`. See [THIRD_PARTY.md](THIRD_PARTY.md) for
+versions and remaining scope.
 
-The explicit `make third-party` and `make modules` targets retain historical recipes.
-They require separate SDKs or toolchains and initialized submodules. These recipes
-are not part of the Zig/Nix checks and were not executed during this migration.
-Generate the historical Lighttpd module header with `zig build lighttpd-header`.
-
+Generate the historical Lighttpd module header with `zig build lighttpd-header`
+inside `nix develop`.
 ## Original support links
 
 For general device support, use the original
