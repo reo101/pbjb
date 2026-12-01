@@ -5,8 +5,8 @@ packaged and built with Nix. The original project is [ezdiy/pbjb](https://github
 
 ## Build and test
 
-Use Nix on Linux. The flake pins Nixpkgs (with Zig 0.17.1 and upstream Dropbear)
-and `linux-pine64` without Git submodules.
+Use Nix on Linux. The flake pins Nixpkgs (with Zig 0.17.1 and upstream third-party
+service tools) and `linux-pine64` without Git submodules.
 
 ```console
 nix build .#default
@@ -22,9 +22,10 @@ nix flake check
 | --- | --- |
 | `.#default` | Host Zig utilities and offline installers (`bin/`) |
 | `.#armv7` | Static ARMv7 (`arm-linux.3.10.65-musleabihf`, Cortex-A7) Zig binaries (`armv7/bin/`) |
-| `.#dropbear` | Static ARMv7 multicall Dropbear (`dropbear`, `dbclient`, `scp`) with Ed25519 support |
+| `.#dropbear` | Static ARMv7 multicall Dropbear (`dropbear`, `dbclient`, `scp`, `dropbearkey`) with Ed25519 support |
+| `.#sftp-server`, `.#rsync`, `.#htop`, `.#nano`, `.#lighttpd`, `.#proftpd`, `.#iptables`, `.#lftp` | Static ARMv7 third-party service binaries built from Nixpkgs |
 | `.#linux-modules` | Sorted Linux `3.10.65+` ARMv7 kernel modules (`1/` through `4/`) |
-| `.#services` | Complete service tree combining `svc/`, `.#dropbear`, and `.#linux-modules` |
+| `.#services` | Complete service tree combining `svc/`, Nix-built ARMv7 binaries, and `.#linux-modules` |
 | `.#bundle` | Offline installer bundle with `services/`, `jailbreak/`, and ARMv7 installers |
 
 For interactive Zig development, enter the flake shell:
@@ -75,7 +76,9 @@ nix build .#bundle -o result-bundle
 ```
 
 `result-bundle/services/` contains the preserved `svc/` assets, the Nix-built
-ARMv7 `dropbear` and `3.10.65+` kernel modules, and the ARMv7 Zig `ntlmhash`.
+ARMv7 service binaries (`dropbear`, `sftp-server`, `rsync`, `htop`, `nano`,
+`lighttpd`, `proftpd`, `iptables`, `lftp`), the `3.10.65+` kernel modules, and
+the ARMv7 Zig `ntlmhash`.
 `result-bundle/jailbreak/` contains the ARMv7 Zig `su` and `jailbreak`.
 For host-side offline installation on an existing disposable image at
 `/home/user/pbjb-image`:
@@ -116,11 +119,12 @@ legacy installations are outside this port. No device activation was tested.
 
 Samba, Dropbear, Linux, and the other service programs are third-party dependencies.
 They have **not** been translated to Zig. Dropbear (from Nixpkgs with
-`dropbear-patches/pocketbook.patch`) and the Linux `3.10.65+` kernel modules
+`dropbear-patches/pocketbook.patch`), `sftp-server`, `rsync`, `htop`, `nano`,
+`lighttpd`, `proftpd`, `iptables`, `lftp`, and the Linux `3.10.65+` kernel modules
 (`linux-pine64`) are built purely by Nix. The service startup shell scripts,
-service configuration, terminal data, Samba patches, and remaining third-party
-executables are preserved under `svc/` and `samba-patches/`. See
-[THIRD_PARTY.md](THIRD_PARTY.md) for versions and remaining scope.
+service configuration, terminal data, Samba patches, and remaining prebuilt
+executables (`smbd` and `powertop`) are preserved under `svc/` and `samba-patches/`.
+See [THIRD_PARTY.md](THIRD_PARTY.md) for versions and remaining scope.
 
 Generate the historical Lighttpd module header with `zig build lighttpd-header`
 inside `nix develop`.

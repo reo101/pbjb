@@ -13,48 +13,48 @@ no embedded license notices. The upstream tree has no top-level LICENSE file.
 This migration does not assign a new license to the original project or its assets.
 Resolve redistribution terms with their authors before publishing a binary release.
 
-## Nix-built third-party components (former Git submodules)
+## Nix-built third-party components
 
-Git submodules (`.gitmodules`, `dropbear-hacks`, `linux-pine64`) have been removed.
-Their replacements are built purely by Nix:
+Git submodules (`.gitmodules`, `dropbear-hacks`, `linux-pine64`) and most
+checked-in third-party binaries in `svc/bin/` have been replaced by pure Nix
+cross-builds using `pkgsCross.armv7l-hf-multiplatform.pkgsStatic` (or the
+pinned `kernel.org` GCC 4.9.4 toolchain for kernel modules):
 
-| Component | Source | Pinned reference | Nix package |
-| --- | --- | --- | --- |
-| Dropbear | Nixpkgs `pkgs.dropbear.src` + `dropbear-patches/pocketbook.patch` | Nixpkgs pinned in `flake.lock` | `.#dropbear` |
-| `linux-pine64` | [ezdiy/linux-pine64](https://github.com/ezdiy/linux-pine64) (`flake = false`) | `466858fe6618d99bef5793da81a4742605448efd` | `.#linux-modules` |
+| Component | Source | Nix package |
+| --- | --- | --- |
+| Dropbear (`dropbear`, `dbclient`, `scp`, `dropbearkey`) | Nixpkgs `pkgs.dropbear.src` + `dropbear-patches/pocketbook.patch` | `.#dropbear` |
+| OpenSSH `sftp-server` | Nixpkgs `pkgs.openssh.src` | `.#sftp-server` |
+| `rsync` | Nixpkgs `pkgs.rsync` (`--disable-idn`) | `.#rsync` |
+| `htop` | Nixpkgs `pkgs.htop` | `.#htop` |
+| `nano` | Nixpkgs `pkgs.nano` | `.#nano` |
+| Lighttpd | Nixpkgs `pkgs.lighttpd` (static modules from `assets/lighttpd-modules.txt`) | `.#lighttpd` |
+| ProFTPD | Nixpkgs `pkgs.proftpd.src` (`--sysconfdir=/mnt/secure/etc`) | `.#proftpd` |
+| `iptables` | Nixpkgs `pkgs.iptables-legacy` (static `xtables-legacy-multi`) | `.#iptables` |
+| `lftp` | Nixpkgs `pkgs.lftp` | `.#lftp` |
+| `linux-pine64` | [ezdiy/linux-pine64](https://github.com/ezdiy/linux-pine64) (`466858fe6618d99bef5793da81a4742605448efd`) | `.#linux-modules` |
 
-- `.#dropbear` cross-compiles upstream Dropbear (with Ed25519 and RSA-SHA256
-  public-key support) as a static ARMv7 musl multicall binary (`dropbear`,
-  `dbclient`, `scp`) using `pkgsCross.armv7l-hf-multiplatform.pkgsStatic`.
+- `.#dropbear` builds upstream Dropbear (with Ed25519 and RSA-SHA256
+  public-key support) as a static ARMv7 musl multicall binary.
   `dropbear-patches/pocketbook.patch` preserves `-H` (forced home directory),
   `-Y` (master password), and `PUBKEY_RELAXED_PERMS` (for FAT-backed
   `/mnt/ext1/.ssh`), and installs upstream `LICENSE` to
   `$out/share/licenses/dropbear/LICENSE`.
 - `.#linux-modules` cross-compiles all 77 Linux `3.10.65+` ARMv7 kernel modules
-  using the pinned `kernel.org` crosstool GCC 4.9.4 (`x86_64-linux` host) and sorts
-  them by dependency depth with `sortmods.sh`. The checked-in `svc/bin/dropbear`
-  and `svc/etc/mod/3.10.65+/` artifacts were removed in favor of these Nix outputs.
+  using the pinned `kernel.org` crosstool GCC 4.9.4 (`x86_64-linux` host) and
+  sorts them by dependency depth with `sortmods.sh`.
+- `.#services` installs stripped copies of all Nix-built ARMv7 binaries and the
+  `3.10.65+` kernel modules into the service tree.
+
 ## Remaining prebuilt service programs
 
-The other third-party programs in `svc/bin/` are **not** Zig ports and have not yet
-been translated to pure Nix builds. The versions below come from the historical
+Two third-party binaries remain checked into `svc/bin/` and have not been
+translated to pure Nix builds. The versions below come from the historical
 build recipes and are **not verified provenance claims for the checked-in ELF files**.
-Matching every bundled binary to its exact source and build flags requires a
-separate reproducibility and license audit.
 
 | Program | Historical recipe version | Use |
 | --- | --- | --- |
 | Samba | 3.6.25 plus `samba-patches/` | `smbd`, `nmbd`, `smbpasswd` |
-| ProFTPD | 1.3.5e | FTP service |
-| iptables | 1.8.3 | Firewall, save/restore links |
-| rsync | 3.2.3 | File transfer |
-| Lighttpd | 1.4.54 | HTTP service |
-| OpenSSH portable | 8.1p1 | `sftp-server` |
-| htop | 2.2.0 | Process monitor |
 | PowerTOP | 2.10 | Power diagnostics |
-| nano | 4.6 | Editor |
-| lftp | 4.8.4 | Transfer client |
-
 The historical `Makefile` was removed so Nix is the single build entry point.
 Some of the remaining third-party programs originally depended on PocketBook SDK5
 libraries (ncurses, OpenSSL, zlib, libnl) and require dedicated Nix cross-build

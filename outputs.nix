@@ -40,12 +40,11 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
           inputs.nixpkgs-lib.follows = "nixpkgs";
         };
 
-          # Former git submodule. Nix fetches and builds this exact revision.
-          linux-pine64 = {
-            url = "github:ezdiy/linux-pine64/466858fe6618d99bef5793da81a4742605448efd";
-            flake = false;
-          };
+        linux-pine64 = {
+          url = "github:ezdiy/linux-pine64/466858fe6618d99bef5793da81a4742605448efd";
+          flake = false;
         };
+      };
     };
 
     debug = true;
@@ -123,62 +122,206 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
         cross = pkgs.pkgsCross.armv7l-hf-multiplatform;
         crossStatic = cross.pkgsStatic;
 
-          # Upstream Dropbear from nixpkgs with a minimal PocketBook patch for
-          # -H (forced home directory), -Y (master password), and relaxed
-          # authorized_keys permissions on FAT-backed /mnt/ext1/.ssh.
-          mkDropbear =
-            targetPkgs:
-            targetPkgs.stdenv.mkDerivation {
-              pname = "pbjb-dropbear";
-              version = pkgs.dropbear.version;
-              src = pkgs.dropbear.src;
-              patches = [ ./dropbear-patches/pocketbook.patch ];
-              configureFlags = [
-                "--disable-syslog"
-                "--disable-shadow"
-                "--disable-lastlog"
-                "--disable-utmp"
-                "--disable-utmpx"
-                "--disable-wtmp"
-                "--disable-wtmpx"
-                "--disable-loginfunc"
-                "--disable-pututline"
-                "--disable-pututxline"
-                "--disable-zlib"
-                "--enable-bundled-libtom"
-                "--enable-static"
-              ];
-              CFLAGS = "-ffunction-sections -fdata-sections";
-              LDFLAGS = "-static -Wl,--gc-sections";
-              postConfigure = ''
-                cat > localoptions.h <<'EOF'
-                #define PUBKEY_RELAXED_PERMS 1
-                #define SFTPSERVER_PATH "/mnt/secure/bin/sftp-server"
-                #define DROPBEAR_PATH_SSH_PROGRAM "/mnt/secure/bin/ssh"
-                #define DROPBEAR_REEXEC 0
-                EOF
-              '';
-              makeFlags = [
-                "MULTI=1"
-                "STATIC=1"
-              ];
+        # Upstream Dropbear from nixpkgs with a minimal PocketBook patch for
+        # -H (forced home directory), -Y (master password), and relaxed
+        # authorized_keys permissions on FAT-backed /mnt/ext1/.ssh.
+        mkDropbear =
+          targetPkgs:
+          targetPkgs.stdenv.mkDerivation {
+            pname = "pbjb-dropbear";
+            version = pkgs.dropbear.version;
+            src = pkgs.dropbear.src;
+            patches = [ ./dropbear-patches/pocketbook.patch ];
+            configureFlags = [
+              "--disable-syslog"
+              "--disable-shadow"
+              "--disable-lastlog"
+              "--disable-utmp"
+              "--disable-utmpx"
+              "--disable-wtmp"
+              "--disable-wtmpx"
+              "--disable-loginfunc"
+              "--disable-pututline"
+              "--disable-pututxline"
+              "--disable-zlib"
+              "--enable-bundled-libtom"
+              "--enable-static"
+            ];
+            CFLAGS = "-ffunction-sections -fdata-sections";
+            LDFLAGS = "-static -Wl,--gc-sections";
+            postConfigure = ''
+              cat > localoptions.h <<'C'
+              #define PUBKEY_RELAXED_PERMS 1
+              #define SFTPSERVER_PATH "/mnt/secure/bin/sftp-server"
+              #define DROPBEAR_PATH_SSH_PROGRAM "/mnt/secure/bin/ssh"
+              #define DROPBEAR_REEXEC 0
+              C
+            '';
+            makeFlags = [
+              "MULTI=1"
+              "STATIC=1"
+            ];
               preBuild = ''
-                makeFlagsArray+=(PROGRAMS="dropbear dbclient scp")
+                makeFlagsArray+=(PROGRAMS="dropbear dbclient scp dropbearkey")
               '';
-              enableParallelBuilding = true;
-              installPhase = ''
-                install -Dm755 dropbearmulti $out/bin/dropbear
-                install -Dm644 LICENSE $out/share/licenses/dropbear/LICENSE
-              '';
-              meta = {
-                description = "Dropbear SSH server with PocketBook patches and Ed25519 support";
-                platforms = lib.platforms.linux;
-              };
+            enableParallelBuilding = true;
+            installPhase = ''
+              install -Dm755 dropbearmulti $out/bin/dropbear
+              install -Dm644 LICENSE $out/share/licenses/dropbear/LICENSE
+            '';
+            meta = {
+              description = "Dropbear SSH server with PocketBook patches and Ed25519 support";
+              platforms = lib.platforms.linux;
             };
+          };
 
           dropbear = mkDropbear crossStatic;
           dropbearHost = mkDropbear pkgs.pkgsStatic;
 
+          # Static ARMv7 third-party service utilities built from nixpkgs sources.
+          sftpServer = crossStatic.stdenv.mkDerivation {
+            pname = "pbjb-sftp-server";
+            version = pkgs.openssh.version;
+            src = pkgs.openssh.src;
+            buildInputs = [
+              crossStatic.zlib
+              crossStatic.openssl
+            ];
+            configureFlags = [
+              "--without-pam"
+              "--without-selinux"
+              "--without-libedit"
+              "--without-kerberos5"
+              "--disable-strip"
+              "--disable-utmp"
+              "--disable-utmpx"
+              "--disable-wtmp"
+              "--disable-wtmpx"
+              "--disable-lastlog"
+            ];
+            LDFLAGS = "-static";
+            buildFlags = [ "sftp-server" ];
+            enableParallelBuilding = true;
+            installPhase = ''
+              install -Dm755 sftp-server $out/bin/sftp-server
+              install -Dm644 LICENCE $out/share/licenses/openssh/LICENCE
+            '';
+            meta = {
+              description = "Static ARMv7 OpenSSH sftp-server for PocketBook";
+              platforms = lib.platforms.linux;
+            };
+          };
+
+          rsyncArm = crossStatic.rsync.overrideAttrs (old: {
+            configureFlags = (old.configureFlags or [ ]) ++ [ "--disable-idn" ];
+          });
+
+          htopArm = crossStatic.htop;
+          nanoArm = crossStatic.nano;
+
+          lighttpdArm = crossStatic.lighttpd.overrideAttrs (old: {
+            pname = "pbjb-lighttpd";
+            buildInputs = [
+              crossStatic.pcre2
+              crossStatic.pcre2.dev
+              crossStatic.zlib
+              crossStatic.openssl
+            ];
+            configureFlags = [
+              "--with-openssl"
+              "--with-zlib"
+              "--without-bzip2"
+              "--enable-static"
+              "--disable-shared"
+              "LIGHTTPD_STATIC=yes"
+            ];
+            CPPFLAGS = "-DLIGHTTPD_STATIC";
+            LDFLAGS = "-static";
+            preConfigure = ''
+              export PATH=$PATH:${crossStatic.pcre2.dev}/bin
+              while IFS= read -r mod; do
+                [ -n "$mod" ] && printf 'PLUGIN_INIT(%s)\n' "$mod"
+              done < ${./assets/lighttpd-modules.txt} > src/plugin-static.h
+            '';
+            buildPhase = ''
+              runHook preBuild
+              make -C src parsers versionstamp
+              make -C src -j$NIX_BUILD_CORES lighttpd
+              runHook postBuild
+            '';
+            doCheck = false;
+            installPhase = ''
+              runHook preInstall
+              install -Dm755 src/lighttpd $out/bin/lighttpd
+              install -Dm644 COPYING $out/share/licenses/lighttpd/COPYING
+              runHook postInstall
+            '';
+          });
+
+          proftpdArm = crossStatic.stdenv.mkDerivation {
+            pname = "pbjb-proftpd";
+            version = pkgs.proftpd.version;
+            src = pkgs.proftpd.src;
+            patches = pkgs.proftpd.patches;
+            buildInputs = [ crossStatic.zlib ];
+            configureFlags = [
+              "--sysconfdir=/mnt/secure/etc"
+              "--localstatedir=/var/run"
+              "--disable-auth-pam"
+              "--disable-cap"
+              "--disable-dso"
+              "--disable-nls"
+              "--disable-ident"
+              "--disable-curses"
+              "--disable-ncurses"
+              "--enable-static"
+              "--disable-shared"
+              "ac_cv_func_setpgrp_void=yes"
+              "ac_cv_func_setgrent_void=yes"
+              "install_user=root"
+              "install_group=root"
+            ];
+            LDFLAGS = "-static";
+            enableParallelBuilding = true;
+            installPhase = ''
+              install -Dm755 proftpd $out/bin/proftpd
+              install -Dm644 COPYING $out/share/licenses/proftpd/COPYING
+            '';
+            meta = {
+              description = "Static ARMv7 ProFTPD for PocketBook";
+              platforms = lib.platforms.linux;
+            };
+          };
+
+          iptablesArm = crossStatic.iptables-legacy.overrideAttrs (old: {
+            configureFlags =
+              (lib.filter (
+                f: f != "--enable-shared" && f != "--enable-bpf-compiler" && f != "--enable-nfsynproxy"
+              ) (old.configureFlags or [ ]))
+              ++ [
+                "--enable-static"
+                "--disable-shared"
+                "--disable-nftables"
+              ];
+            buildInputs = lib.filter (p: (p.pname or "") != "libpcap") (old.buildInputs or [ ]);
+            postInstall = ''
+              mkdir -p $out/bin
+              cp $out/sbin/xtables-legacy-multi $out/bin/iptables
+            '';
+          });
+
+          lftpArm = crossStatic.lftp.overrideAttrs (old: {
+            buildInputs = (old.buildInputs or [ ]) ++ [ crossStatic.ncurses ];
+            configureFlags =
+              (lib.filter (f: !(lib.hasPrefix "--with-readline=" f)) (old.configureFlags or [ ]))
+              ++ [
+                "--with-readline=yes"
+                "--with-readline-inc=${crossStatic.readline.dev}/include"
+              ];
+            preConfigure = (old.preConfigure or "") + ''
+              configureFlagsArray+=("--with-readline-lib=-L${crossStatic.readline.out}/lib -lreadline -L${crossStatic.ncurses.out}/lib -lncursesw -ltinfo")
+            '';
+          });
         # Legacy MPFR 3.1.6 provides libmpfr.so.4 required by kernel.org GCC 4.9.4.
         mpfr3 = pkgs.stdenv.mkDerivation {
           pname = "mpfr";
@@ -258,17 +401,35 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
           };
         };
 
-        # Complete service tree combining preserved svc/ assets with Nix-built
-        # Dropbear and Linux 3.10.65+ modules.
-        services = pkgs.runCommand "pbjb-services" { } ''
-          mkdir -p $out
-          cp -a ${./svc}/. $out/
-          chmod -R u+w $out
-          install -Dm755 ${dropbear}/bin/dropbear $out/bin/dropbear
-          mkdir -p $out/etc/mod/3.10.65+
-          cp -a ${linuxModules}/. $out/etc/mod/3.10.65+/
-        '';
-
+          # Complete service tree combining preserved svc/ assets with Nix-built
+          # ARMv7 binaries and Linux 3.10.65+ modules.
+          services = pkgs.runCommand "pbjb-services" { } ''
+            mkdir -p $out
+            cp -a ${./svc}/. $out/
+            chmod -R u+w $out
+            install -Dm755 ${dropbear}/bin/dropbear $out/bin/dropbear
+            ln -sf dropbear $out/bin/dropbearkey
+            install -Dm755 ${sftpServer}/bin/sftp-server $out/bin/sftp-server
+            install -Dm755 ${rsyncArm}/bin/rsync $out/bin/rsync
+            install -Dm755 ${htopArm}/bin/htop $out/bin/htop
+            install -Dm755 ${nanoArm}/bin/nano $out/bin/nano
+            install -Dm755 ${lighttpdArm}/bin/lighttpd $out/bin/lighttpd
+            install -Dm755 ${proftpdArm}/bin/proftpd $out/bin/proftpd
+            install -Dm755 ${iptablesArm}/sbin/xtables-legacy-multi $out/bin/iptables
+            install -Dm755 ${lftpArm}/bin/lftp $out/bin/lftp
+            ${crossStatic.stdenv.cc.bintools.out}/bin/armv7l-unknown-linux-musleabihf-strip --strip-all \
+              $out/bin/dropbear \
+              $out/bin/sftp-server \
+              $out/bin/rsync \
+              $out/bin/htop \
+              $out/bin/nano \
+              $out/bin/lighttpd \
+              $out/bin/proftpd \
+              $out/bin/iptables \
+              $out/bin/lftp
+            mkdir -p $out/etc/mod/3.10.65+
+            cp -a ${linuxModules}/. $out/etc/mod/3.10.65+/
+          '';
         bundle = pkgs.runCommand "pbjb-bundle" { } ''
           mkdir -p $out/services $out/jailbreak
           cp -a ${services}/. $out/services/
@@ -288,36 +449,68 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
             pkgs.binutils
           ];
         };
-        packages =
-          lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-            default = package;
-            armv7 = armPackage;
-            dropbear = dropbear;
-          }
-          // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
-            linux-modules = linuxModules;
-            services = services;
-            bundle = bundle;
-          };
-        checks =
-          lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-            host = package;
-            armv7 = armPackage;
-            dropbear =
-              pkgs.runCommand "check-dropbear"
-                {
-                  nativeBuildInputs = [ pkgs.binutils ];
-                }
-                ''
-                  readelf -h ${dropbear}/bin/dropbear | grep -q 'Machine:.*ARM'
-                  ! readelf -l ${dropbear}/bin/dropbear | grep -q INTERP
-                  ! readelf -d ${dropbear}/bin/dropbear | grep -q NEEDED
-                  ${dropbearHost}/bin/dropbear -Q sig | grep -qx 'ssh-ed25519'
-                  ${dropbearHost}/bin/dropbear -h 2>&1 | grep -q -- '-H homepath'
-                  ${dropbearHost}/bin/dropbear -h 2>&1 | grep -q -- '-Y password'
-                  touch $out
-                '';
-          }
+          packages =
+            lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+              default = package;
+              armv7 = armPackage;
+              dropbear = dropbear;
+              sftp-server = sftpServer;
+              rsync = rsyncArm;
+              htop = htopArm;
+              nano = nanoArm;
+              lighttpd = lighttpdArm;
+              proftpd = proftpdArm;
+              iptables = iptablesArm;
+              lftp = lftpArm;
+            }
+            // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+              linux-modules = linuxModules;
+              services = services;
+              bundle = bundle;
+            };
+          checks =
+            lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+              host = package;
+              armv7 = armPackage;
+              dropbear =
+                pkgs.runCommand "check-dropbear"
+                  {
+                    nativeBuildInputs = [ pkgs.binutils ];
+                  }
+                  ''
+                    readelf -h ${dropbear}/bin/dropbear | grep -q 'Machine:.*ARM'
+                    ! readelf -l ${dropbear}/bin/dropbear | grep -q INTERP
+                    ! readelf -d ${dropbear}/bin/dropbear | grep -q NEEDED
+                    ${dropbearHost}/bin/dropbear -Q sig | grep -qx 'ssh-ed25519'
+                    ${dropbearHost}/bin/dropbear -h 2>&1 | grep -q -- '-H homepath'
+                    ${dropbearHost}/bin/dropbear -h 2>&1 | grep -q -- '-Y password'
+                    ln -s ${dropbearHost}/bin/dropbear dropbearkey
+                    ./dropbearkey -h 2>&1 | grep -q -- 'ed25519'
+                    touch $out
+                  '';
+              svc-bins =
+                pkgs.runCommand "check-svc-bins"
+                  {
+                    nativeBuildInputs = [ pkgs.binutils ];
+                  }
+                  ''
+                    for bin in \
+                      ${sftpServer}/bin/sftp-server \
+                      ${rsyncArm}/bin/rsync \
+                      ${htopArm}/bin/htop \
+                      ${nanoArm}/bin/nano \
+                      ${lighttpdArm}/bin/lighttpd \
+                      ${proftpdArm}/bin/proftpd \
+                      ${iptablesArm}/sbin/xtables-legacy-multi \
+                      ${lftpArm}/bin/lftp
+                    do
+                      readelf -h "$bin" | grep -q 'Machine:.*ARM'
+                      ! readelf -l "$bin" | grep -q INTERP
+                      ! readelf -d "$bin" | grep -q NEEDED
+                    done
+                    touch $out
+                  '';
+            }
           // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
             linux-modules =
               pkgs.runCommand "check-linux-modules"
