@@ -15,8 +15,8 @@ Resolve redistribution terms with their authors before publishing a binary relea
 
 ## Nix-built third-party components
 
-Git submodules (`.gitmodules`, `dropbear-hacks`, `linux-pine64`) and most
-checked-in third-party binaries in `svc/bin/` have been replaced by pure Nix
+Git submodules (`.gitmodules`, `dropbear-hacks`, `linux-pine64`) and all
+checked-in third-party ELF binaries in `svc/bin/` have been replaced by pure Nix
 cross-builds using `pkgsCross.armv7l-hf-multiplatform.pkgsStatic` (or the
 pinned `kernel.org` GCC 4.9.4 toolchain for kernel modules):
 
@@ -31,6 +31,8 @@ pinned `kernel.org` GCC 4.9.4 toolchain for kernel modules):
 | ProFTPD | Nixpkgs `pkgs.proftpd.src` (`--sysconfdir=/mnt/secure/etc`) | `.#proftpd` |
 | `iptables` | Nixpkgs `pkgs.iptables-legacy` (static `xtables-legacy-multi`) | `.#iptables` |
 | `lftp` | Nixpkgs `pkgs.lftp` | `.#lftp` |
+| PowerTOP | Nixpkgs `pkgs.powertop` (`2.16.1`, static `libtraceevent` + `libtracefs`) | `.#powertop` |
+| Samba (`smbd`, `nmbd`, `smbpasswd`) | Upstream `samba-3.6.25.tar.gz` + `samba-patches/` (multicall) | `.#samba` |
 | `linux-pine64` | [ezdiy/linux-pine64](https://github.com/ezdiy/linux-pine64) (`466858fe6618d99bef5793da81a4742605448efd`) | `.#linux-modules` |
 
 - `.#dropbear` builds upstream Dropbear (with Ed25519 and RSA-SHA256
@@ -39,26 +41,18 @@ pinned `kernel.org` GCC 4.9.4 toolchain for kernel modules):
   `-Y` (master password), and `PUBKEY_RELAXED_PERMS` (for FAT-backed
   `/mnt/ext1/.ssh`), and installs upstream `LICENSE` to
   `$out/share/licenses/dropbear/LICENSE`.
+- `.#samba` builds upstream Samba `3.6.25` with all 36 patches in
+  `samba-patches/` (regenerating `dcerpc` IDL headers via `pidl` during
+  `preBuild`) as a static ARMv7 musl multicall binary (`smbd`, `nmbd`,
+  `smbpasswd`) and installs `COPYING` to `$out/share/licenses/samba/COPYING`.
 - `.#linux-modules` cross-compiles all 77 Linux `3.10.65+` ARMv7 kernel modules
   using the pinned `kernel.org` crosstool GCC 4.9.4 (`x86_64-linux` host) and
   sorts them by dependency depth with `sortmods.sh`.
 - `.#services` installs stripped copies of all Nix-built ARMv7 binaries and the
   `3.10.65+` kernel modules into the service tree.
 
-## Remaining prebuilt service programs
-
-Two third-party binaries remain checked into `svc/bin/` and have not been
-translated to pure Nix builds. The versions below come from the historical
-build recipes and are **not verified provenance claims for the checked-in ELF files**.
-
-| Program | Historical recipe version | Use |
-| --- | --- | --- |
-| Samba | 3.6.25 plus `samba-patches/` | `smbd`, `nmbd`, `smbpasswd` |
-| PowerTOP | 2.10 | Power diagnostics |
-The historical `Makefile` was removed so Nix is the single build entry point.
-Some of the remaining third-party programs originally depended on PocketBook SDK5
-libraries (ncurses, OpenSSL, zlib, libnl) and require dedicated Nix cross-build
-recipes to replace the remaining checked-in binaries.
+No prebuilt third-party ELF binaries remain in the repository. The historical
+`Makefile` was removed so Nix is the single build entry point.
 
 Historical toolchain references:
 

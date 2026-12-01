@@ -310,18 +310,158 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
             '';
           });
 
-          lftpArm = crossStatic.lftp.overrideAttrs (old: {
-            buildInputs = (old.buildInputs or [ ]) ++ [ crossStatic.ncurses ];
-            configureFlags =
-              (lib.filter (f: !(lib.hasPrefix "--with-readline=" f)) (old.configureFlags or [ ]))
-              ++ [
-                "--with-readline=yes"
-                "--with-readline-inc=${crossStatic.readline.dev}/include"
+            lftpArm = crossStatic.lftp.overrideAttrs (old: {
+              buildInputs = (old.buildInputs or [ ]) ++ [ crossStatic.ncurses ];
+              configureFlags =
+                (lib.filter (f: !(lib.hasPrefix "--with-readline=" f)) (old.configureFlags or [ ]))
+                ++ [
+                  "--with-readline=yes"
+                  "--with-readline-inc=${crossStatic.readline.dev}/include"
+                ];
+              preConfigure = (old.preConfigure or "") + ''
+                configureFlagsArray+=("--with-readline-lib=-L${crossStatic.readline.out}/lib -lreadline -L${crossStatic.ncurses.out}/lib -lncursesw -ltinfo")
+              '';
+            });
+
+            libtraceeventStatic = crossStatic.libtraceevent.overrideAttrs (old: {
+              postPatch = (old.postPatch or "") + ''
+                sed -i "/subdir('plugins')/d; /subdir('samples')/d" meson.build
+              '';
+              mesonFlags = (old.mesonFlags or [ ]) ++ [ "-Ddoc=false" ];
+              ninjaFlags = [ ];
+              installTargets = [ "install" ];
+              outputs = [
+                "out"
+                "dev"
               ];
-            preConfigure = (old.preConfigure or "") + ''
-              configureFlagsArray+=("--with-readline-lib=-L${crossStatic.readline.out}/lib -lreadline -L${crossStatic.ncurses.out}/lib -lncursesw -ltinfo")
-            '';
-          });
+            });
+
+            libtracefsStatic =
+              (crossStatic.libtracefs.override {
+                libtraceevent = libtraceeventStatic;
+              }).overrideAttrs
+                (old: {
+                  mesonFlags = (old.mesonFlags or [ ]) ++ [ "-Ddoc=false" ];
+                  ninjaFlags = [ ];
+                  installTargets = [ "install" ];
+                  outputs = [
+                    "out"
+                    "dev"
+                  ];
+                });
+
+            powertopArm =
+              (crossStatic.powertop.override {
+                libtraceevent = libtraceeventStatic;
+                libtracefs = libtracefsStatic;
+              }).overrideAttrs
+                (_: {
+                  LDFLAGS = "-static";
+                });
+
+            sambaArm = crossStatic.stdenv.mkDerivation {
+              pname = "pbjb-samba";
+              version = "3.6.25";
+              src = pkgs.fetchurl {
+                url = "https://download.samba.org/pub/samba/stable/samba-3.6.25.tar.gz";
+                hash = "sha256-jyyKfyvYmw39Io7ZF4FYUvfGJbK8CTYwSsPtY6r4N1E=";
+              };
+              nativeBuildInputs = [ pkgs.perl ];
+              patches = map (f: ./samba-patches + "/${f}") (
+                builtins.attrNames (builtins.readDir ./samba-patches)
+              );
+              preConfigure = "cd source3";
+              CFLAGS = "-std=gnu89 -fcommon -Wno-implicit-function-declaration -Wno-implicit-int -Wno-int-conversion -Wno-incompatible-pointer-types -ffunction-sections -fdata-sections";
+              LDFLAGS = "-static -Lbin -Wl,--gc-sections";
+              configureFlags = [
+                "--disable-ipv6"
+                "--localstatedir=/var/run"
+                "--sharedstatedir=/var"
+                "--prefix=/mnt/secure"
+                "--sbindir=/mnt/secure/bin"
+                "--datarootdir=/mnt/secure"
+                "--disable-avahi"
+                "--disable-cups"
+                "--disable-external-libtalloc"
+                "--disable-external-libtdb"
+                "--disable-external-libtevent"
+                "--disable-pie"
+                "--disable-relro"
+                "--enable-static"
+                "--disable-swat"
+                "--disable-shared-libs"
+                "--with-codepagedir=/mnt/secure/etc/samba"
+                "--with-configdir=/mnt/secure/etc/samba"
+                "--with-included-iniparser"
+                "--with-included-popt"
+                "--with-lockdir=/var/lock"
+                "--with-logfilebase=/var/log"
+                "--with-nmbdsocketdir=/var/nmbd"
+                "--with-piddir=/var/run"
+                "--with-privatedir=/mnt/secure/etc/samba"
+                "--with-sendfile-support"
+                "--without-acl-support"
+                "--without-cluster-support"
+                "--without-ads"
+                "--without-krb5"
+                "--without-ldap"
+                "--without-pam"
+                "--without-winbind"
+                "--without-libtdb"
+                "--without-libtalloc"
+                "--without-libnetapi"
+                "--without-libsmbclient"
+                "--without-libsmbsharemodes"
+                "--without-libtevent"
+                "--without-libaddns"
+                "--with-shared-modules=pdb_wbc_sam,idmap_nss,nss_info_template,auth_winbind,auth_wbc,auth_domain,rpc_lsarpc,rpc_samr,rpc_winreg,rpc_initshutdown,rpc_dssetup,rpc_wkssvc,rpc_svcctl,rpc_ntsvcs,rpc_netlogon,rpc_netdfs,rpc_srvsvc,rpc_spoolss,rpc_eventlog,auth_unix,auth_winbind,auth_wbc"
+                "ac_cv_lib_attr_getxattr=no"
+                "ac_cv_search_getxattr=no"
+                "ac_cv_file__proc_sys_kernel_core_pattern=yes"
+                "libreplace_cv_HAVE_C99_VSNPRINTF=yes"
+                "libreplace_cv_HAVE_GETADDRINFO=yes"
+                "libreplace_cv_HAVE_IFACE_IFCONF=yes"
+                "libreplace_cv_HAVE_IPV6=no"
+                "libreplace_cv_HAVE_IPV6_V6ONLY=no"
+                "LINUX_LFS_SUPPORT=yes"
+                "samba_cv_CC_NEGATIVE_ENUM_VALUES=yes"
+                "samba_cv_HAVE_GETTIMEOFDAY_TZ=yes"
+                "samba_cv_HAVE_IFACE_IFCONF=yes"
+                "samba_cv_HAVE_KERNEL_OPLOCKS_LINUX=yes"
+                "samba_cv_HAVE_SECURE_MKSTEMP=yes"
+                "samba_cv_HAVE_WRFILE_KEYTAB=no"
+                "samba_cv_USE_SETREUID=yes"
+                "samba_cv_USE_SETRESUID=yes"
+                "samba_cv_have_setreuid=yes"
+                "samba_cv_have_setresuid=yes"
+                "ac_cv_header_libunwind_h=no"
+                "ac_cv_header_zlib_h=no"
+                "samba_cv_zlib_1_2_3=no"
+                "ac_cv_path_PYTHON="
+                "ac_cv_path_PYTHON_CONFIG="
+              ];
+              preBuild = ''
+                patchShebangs ../pidl/pidl ../librpc/build_idl.sh script/build_idl.sh
+                PIDL_OUTPUTDIR="librpc/gen_ndr" CPP="${crossStatic.stdenv.cc.targetPrefix}gcc -E" PIDL="../pidl/pidl" \
+                  srcdir=. ../librpc/build_idl.sh --full ../librpc/idl/dcerpc.idl
+              '';
+              makeFlags = [
+                "MODULES="
+                "PICFLAG="
+                "DYNEXP="
+                "bin/libtevent.a"
+                "bin/samba_multicall"
+              ];
+              enableParallelBuilding = true;
+              installPhase = ''
+                install -Dm755 bin/samba_multicall $out/bin/smbd
+                install -Dm644 ../COPYING $out/share/licenses/samba/COPYING
+              '';
+              meta = {
+                description = "Static ARMv7 Samba 3.6.25 multicall server for PocketBook";
+                platforms = lib.platforms.linux;
+              };
+            };
         # Legacy MPFR 3.1.6 provides libmpfr.so.4 required by kernel.org GCC 4.9.4.
         mpfr3 = pkgs.stdenv.mkDerivation {
           pname = "mpfr";
@@ -415,18 +555,22 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
             install -Dm755 ${nanoArm}/bin/nano $out/bin/nano
             install -Dm755 ${lighttpdArm}/bin/lighttpd $out/bin/lighttpd
             install -Dm755 ${proftpdArm}/bin/proftpd $out/bin/proftpd
-            install -Dm755 ${iptablesArm}/sbin/xtables-legacy-multi $out/bin/iptables
-            install -Dm755 ${lftpArm}/bin/lftp $out/bin/lftp
-            ${crossStatic.stdenv.cc.bintools.out}/bin/armv7l-unknown-linux-musleabihf-strip --strip-all \
-              $out/bin/dropbear \
-              $out/bin/sftp-server \
-              $out/bin/rsync \
-              $out/bin/htop \
-              $out/bin/nano \
-              $out/bin/lighttpd \
-              $out/bin/proftpd \
-              $out/bin/iptables \
-              $out/bin/lftp
+              install -Dm755 ${iptablesArm}/sbin/xtables-legacy-multi $out/bin/iptables
+              install -Dm755 ${lftpArm}/bin/lftp $out/bin/lftp
+              install -Dm755 ${powertopArm}/bin/powertop $out/bin/powertop
+              install -Dm755 ${sambaArm}/bin/smbd $out/bin/smbd
+              ${crossStatic.stdenv.cc.bintools.out}/bin/armv7l-unknown-linux-musleabihf-strip --strip-all \
+                $out/bin/dropbear \
+                $out/bin/sftp-server \
+                $out/bin/rsync \
+                $out/bin/htop \
+                $out/bin/nano \
+                $out/bin/lighttpd \
+                $out/bin/proftpd \
+                $out/bin/iptables \
+                $out/bin/lftp \
+                $out/bin/powertop \
+                $out/bin/smbd
             mkdir -p $out/etc/mod/3.10.65+
             cp -a ${linuxModules}/. $out/etc/mod/3.10.65+/
           '';
@@ -460,9 +604,11 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
               nano = nanoArm;
               lighttpd = lighttpdArm;
               proftpd = proftpdArm;
-              iptables = iptablesArm;
-              lftp = lftpArm;
-            }
+                iptables = iptablesArm;
+                lftp = lftpArm;
+                powertop = powertopArm;
+                samba = sambaArm;
+              }
             // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
               linux-modules = linuxModules;
               services = services;
@@ -501,8 +647,10 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
                       ${nanoArm}/bin/nano \
                       ${lighttpdArm}/bin/lighttpd \
                       ${proftpdArm}/bin/proftpd \
-                      ${iptablesArm}/sbin/xtables-legacy-multi \
-                      ${lftpArm}/bin/lftp
+                        ${iptablesArm}/sbin/xtables-legacy-multi \
+                        ${lftpArm}/bin/lftp \
+                        ${powertopArm}/bin/powertop \
+                        ${sambaArm}/bin/smbd
                     do
                       readelf -h "$bin" | grep -q 'Machine:.*ARM'
                       ! readelf -l "$bin" | grep -q INTERP

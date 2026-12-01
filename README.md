@@ -23,7 +23,7 @@ nix flake check
 | `.#default` | Host Zig utilities and offline installers (`bin/`) |
 | `.#armv7` | Static ARMv7 (`arm-linux.3.10.65-musleabihf`, Cortex-A7) Zig binaries (`armv7/bin/`) |
 | `.#dropbear` | Static ARMv7 multicall Dropbear (`dropbear`, `dbclient`, `scp`, `dropbearkey`) with Ed25519 support |
-| `.#sftp-server`, `.#rsync`, `.#htop`, `.#nano`, `.#lighttpd`, `.#proftpd`, `.#iptables`, `.#lftp` | Static ARMv7 third-party service binaries built from Nixpkgs |
+| `.#sftp-server`, `.#rsync`, `.#htop`, `.#nano`, `.#lighttpd`, `.#proftpd`, `.#iptables`, `.#lftp`, `.#powertop`, `.#samba` | Static ARMv7 third-party service binaries built purely by Nix |
 | `.#linux-modules` | Sorted Linux `3.10.65+` ARMv7 kernel modules (`1/` through `4/`) |
 | `.#services` | Complete service tree combining `svc/`, Nix-built ARMv7 binaries, and `.#linux-modules` |
 | `.#bundle` | Offline installer bundle with `services/`, `jailbreak/`, and ARMv7 installers |
@@ -77,8 +77,8 @@ nix build .#bundle -o result-bundle
 
 `result-bundle/services/` contains the preserved `svc/` assets, the Nix-built
 ARMv7 service binaries (`dropbear`, `sftp-server`, `rsync`, `htop`, `nano`,
-`lighttpd`, `proftpd`, `iptables`, `lftp`), the `3.10.65+` kernel modules, and
-the ARMv7 Zig `ntlmhash`.
+`lighttpd`, `proftpd`, `iptables`, `lftp`, `powertop`, `smbd`), the `3.10.65+`
+kernel modules, and the ARMv7 Zig `ntlmhash`.
 `result-bundle/jailbreak/` contains the ARMv7 Zig `su` and `jailbreak`.
 For host-side offline installation on an existing disposable image at
 `/home/user/pbjb-image`:
@@ -120,11 +120,12 @@ legacy installations are outside this port. No device activation was tested.
 Samba, Dropbear, Linux, and the other service programs are third-party dependencies.
 They have **not** been translated to Zig. Dropbear (from Nixpkgs with
 `dropbear-patches/pocketbook.patch`), `sftp-server`, `rsync`, `htop`, `nano`,
-`lighttpd`, `proftpd`, `iptables`, `lftp`, and the Linux `3.10.65+` kernel modules
-(`linux-pine64`) are built purely by Nix. The service startup shell scripts,
-service configuration, terminal data, Samba patches, and remaining prebuilt
-executables (`smbd` and `powertop`) are preserved under `svc/` and `samba-patches/`.
-See [THIRD_PARTY.md](THIRD_PARTY.md) for versions and remaining scope.
+`lighttpd`, `proftpd`, `iptables`, `lftp`, `powertop`, Samba `3.6.25` (with
+`samba-patches/`), and the Linux `3.10.65+` kernel modules (`linux-pine64`) are
+all built purely by Nix. No prebuilt ELF binaries remain in the repository.
+The service startup shell scripts, service configuration, terminal data, and
+patches are preserved under `svc/`, `dropbear-patches/`, and `samba-patches/`.
+See [THIRD_PARTY.md](THIRD_PARTY.md) for details and remaining scope.
 
 Generate the historical Lighttpd module header with `zig build lighttpd-header`
 inside `nix develop`.
