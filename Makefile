@@ -1,12 +1,13 @@
+# The default targets build only the first-party Zig programs.
+# Historical third-party recipes below require separate SDKs and source trees.
+ZIG ?= zig
 HOST=arm-buildroot-linux-musleabihf
 cc=$(HOST)-cc
 cc5=arm-obreey-linux-gnueabi-gcc
 cxx5=arm-obreey-linux-gnueabi-g++
 strip=$(HOST)-strip
-ver=$(shell git describe --tags)
 
-# These are made by the cross compiler
-svcbins=svc/bin/dropbear svc/bin/smbd svc/bin/ntlmhash svc/bin/proftpd svc/bin/iptables svc/bin/rsync svc/bin/lighttpd svc/bin/sftp-server svc/bin/htop svc/bin/powertop svc/bin/nano svc/bin/lftp
+svcbins=svc/bin/dropbear svc/bin/smbd svc/bin/proftpd svc/bin/iptables svc/bin/rsync svc/bin/lighttpd svc/bin/sftp-server svc/bin/htop svc/bin/powertop svc/bin/nano svc/bin/lftp
 
 mods=svc/etc/mod/3.10.65+
 proftpd=proftpd-1.3.5e
@@ -96,46 +97,37 @@ RSYNC_CONFIGURE_ARGS=\
 	--disable-zstd \
 	--disable-simd
 
-# When running just "make", package the .app files and .zip release, don't bother to track dependencies for shell sript stuff.
-all: pbjb-$(ver).zip
-pbjb-$(ver).zip: Jailbreak.app Services.app
-	zip pbjb-$(ver).zip *.app
-purge: clean
-	rm -rf $(proftpd) $(samba) $(iptables) $(proftpd).tar.gz $(samba).tar.gz $(iptables).tar.bz2
+.PHONY: all test arm bundle clean third-party modules svc
+all:
+	$(ZIG) build
+
+test:
+	$(ZIG) build test fmt
+
+arm:
+	$(ZIG) build arm
+
+bundle: arm
+	rm -rf zig-out/bundle
+	mkdir -p zig-out/bundle/services zig-out/bundle/jailbreak
+	cp -a svc/. zig-out/bundle/services/
+	cp zig-out/armv7/bin/ntlmhash zig-out/bundle/services/bin/ntlmhash
+	cp zig-out/armv7/bin/su zig-out/armv7/bin/jailbreak zig-out/bundle/jailbreak/
+	cp zig-out/armv7/bin/jailbreak-installer zig-out/armv7/bin/services-installer zig-out/bundle/
+
 clean:
-	rm -f Jailbreak.app Services.app pbjb.zip $(svcbins)
-	make -C $(proftpd) clean || true
-	make -C $(samba) clean || true
-	make -C $(samba)/source3 clean || true
-	rm -f $(samba)/auth/*.o $(samba)/source3/multi.o || true
-	make -C $(iptables) clean || true
-	make -C dropbear-hacks/src clean || true
-	make -C $(htop) clean || true
-	make -C $(openssh) clean || true
-	make -C $(powertop) clean || true
-	rm -rf $(mods)
+	rm -rf zig-out .zig-cache
+
+# Explicit opt-in only. These recipes are retained as historical build inputs.
+# They are not covered by the Zig or Nix build and have not been revalidated.
+third-party: $(svcbins)
+modules: $(mods)
+
 $(mods):
 	make -j`nproc` -C linux-pine64 ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- modules
 	cd linux-pine64 && ./sortmods.sh
 	mkdir -p $(mods)
 	cp -R linux-pine64/mod/* $(mods)
-su: su.c
-	$(cc) -s -static $< -o $@
-jailbreak: jailbreak.c
-	$(cc) -s -static $< -o $@
-Jailbreak.app: su jailbreak jailbreak-installer.sh
-	cat jailbreak-installer.sh | sed "s/PKGVER=.*/PKGVER=$(ver)/" > Jailbreak.app
-	tar --owner=0 --group=0 -cvzf - su jailbreak | tee Jailbreak.tgz >> Jailbreak.app
-
-ctest.app: ctest.c
-	$(cc) -s -static $< -o $@
-svc/bin/suspendd: suspendd.c
-	$(cc5) -s -linkview -Wall $< -o $@
-
-Services.app: $(mods) FORCE svc
-	cat services-installer.sh | sed "s/PKGVER=.*/PKGVER=$(ver)/" > Services.app
-	tar --owner=0 --group=0 -cvzf - -C svc . | tee Services.tgz >> Services.app
-	#tar cvf test.tar -C svc .
 
 svc: $(svcbins)
 	echo Cross-compiled service binaries
@@ -191,8 +183,6 @@ svc/bin/smbd: $(samba)
 	make -C $(samba)/source3 MODULES= PICFLAG= DYNEXP=
 	$(strip) $(samba)/source3/bin/samba_multicall -o $@
 
-svc/bin/ntlmhash: ntlmhash.c
-	$(cc) -static -s $< -o $@
 
 
 # The following are linked with sdk (may not work on slightly older firmware)
@@ -216,7 +206,8 @@ lighty_flags=--with-pic= --without-pic --with-pcre=yes --with-openssl=yes PCRE_L
 # no_build="mod_accesslog mod_compress mod_deflate mod_evhost mod_extforward mod_fastcgi mod_flv_streaming mod_proxy mod_rrdtool mod_secdownload mod_scgi mod_sockproxy mod_userdir mod_usertrack mod_vhostddb mod_wstunnel"
 
 svc/bin/lighttpd: $(lighttpd)
-	cp -f plugin-static.h $(lighttpd)/src
+	$(ZIG) build lighttpd-header
+	cp -f zig-out/legacy/plugin-static.h $(lighttpd)/src
 	(cd $(lighttpd) && LIGHTTPD_STATIC=yes CPPFLAGS=-DLIGHTTPD_STATIC $(common_configure5) $(lighty_flags))
 	make -C $(lighttpd) lighttpd_LDFLAGS="-Wl,-gc-sections"
 #LDFLAGS="-static" lighttpd_LDFLAGS="--static -Wl,-gc-sections"
