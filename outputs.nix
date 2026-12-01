@@ -161,9 +161,9 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
               "MULTI=1"
               "STATIC=1"
             ];
-              preBuild = ''
-                makeFlagsArray+=(PROGRAMS="dropbear dbclient scp dropbearkey")
-              '';
+            preBuild = ''
+              makeFlagsArray+=(PROGRAMS="dropbear dbclient scp dropbearkey")
+            '';
             enableParallelBuilding = true;
             installPhase = ''
               install -Dm755 dropbearmulti $out/bin/dropbear
@@ -175,158 +175,172 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
             };
           };
 
-          dropbear = mkDropbear crossStatic;
-          dropbearHost = mkDropbear pkgs.pkgsStatic;
+        dropbear = mkDropbear crossStatic;
+        dropbearHost = mkDropbear pkgs.pkgsStatic;
 
-          # Static ARMv7 third-party service utilities built from nixpkgs sources.
-          sftpServer = crossStatic.stdenv.mkDerivation {
-            pname = "pbjb-sftp-server";
-            version = pkgs.openssh.version;
-            src = pkgs.openssh.src;
-            buildInputs = [
-              crossStatic.zlib
-              crossStatic.openssl
-            ];
-            configureFlags = [
-              "--without-pam"
-              "--without-selinux"
-              "--without-libedit"
-              "--without-kerberos5"
-              "--disable-strip"
-              "--disable-utmp"
-              "--disable-utmpx"
-              "--disable-wtmp"
-              "--disable-wtmpx"
-              "--disable-lastlog"
-            ];
-            LDFLAGS = "-static";
-            buildFlags = [ "sftp-server" ];
-            enableParallelBuilding = true;
-            installPhase = ''
-              install -Dm755 sftp-server $out/bin/sftp-server
-              install -Dm644 LICENCE $out/share/licenses/openssh/LICENCE
-            '';
-            meta = {
-              description = "Static ARMv7 OpenSSH sftp-server for PocketBook";
-              platforms = lib.platforms.linux;
-            };
+        # Static ARMv7 third-party service utilities built from nixpkgs sources.
+        sftpServer = crossStatic.stdenv.mkDerivation {
+          pname = "pbjb-sftp-server";
+          version = pkgs.openssh.version;
+          src = pkgs.openssh.src;
+          buildInputs = [
+            crossStatic.zlib
+            crossStatic.openssl
+          ];
+          configureFlags = [
+            "--without-pam"
+            "--without-selinux"
+            "--without-libedit"
+            "--without-kerberos5"
+            "--disable-strip"
+            "--disable-utmp"
+            "--disable-utmpx"
+            "--disable-wtmp"
+            "--disable-wtmpx"
+            "--disable-lastlog"
+          ];
+          LDFLAGS = "-static";
+          buildFlags = [ "sftp-server" ];
+          enableParallelBuilding = true;
+          installPhase = ''
+            install -Dm755 sftp-server $out/bin/sftp-server
+            install -Dm644 LICENCE $out/share/licenses/openssh/LICENCE
+          '';
+          meta = {
+            description = "Static ARMv7 OpenSSH sftp-server for PocketBook";
+            platforms = lib.platforms.linux;
           };
+        };
 
-          rsyncArm = crossStatic.rsync.overrideAttrs (old: {
-            configureFlags = (old.configureFlags or [ ]) ++ [ "--disable-idn" ];
-          });
+        rsyncArm = crossStatic.rsync.overrideAttrs (old: {
+          configureFlags = (old.configureFlags or [ ]) ++ [ "--disable-idn" ];
+        });
 
-          htopArm = crossStatic.htop;
-          nanoArm = crossStatic.nano;
+        htopArm = crossStatic.htop;
+        nanoArm = crossStatic.nano;
 
-          lighttpdArm = crossStatic.lighttpd.overrideAttrs (old: {
-            pname = "pbjb-lighttpd";
-            buildInputs = [
-              crossStatic.pcre2
-              crossStatic.pcre2.dev
-              crossStatic.zlib
-              crossStatic.openssl
-            ];
-            configureFlags = [
-              "--with-openssl"
-              "--with-zlib"
-              "--without-bzip2"
+        lighttpdArm = crossStatic.lighttpd.overrideAttrs (old: {
+          pname = "pbjb-lighttpd";
+          buildInputs = [
+            crossStatic.pcre2
+            crossStatic.pcre2.dev
+            crossStatic.zlib
+            crossStatic.openssl
+          ];
+          configureFlags = [
+            "--with-openssl"
+            "--with-zlib"
+            "--without-bzip2"
+            "--enable-static"
+            "--disable-shared"
+            "LIGHTTPD_STATIC=yes"
+          ];
+          CPPFLAGS = "-DLIGHTTPD_STATIC";
+          LDFLAGS = "-static";
+          preConfigure = ''
+            export PATH=$PATH:${crossStatic.pcre2.dev}/bin
+            while IFS= read -r mod; do
+              [ -n "$mod" ] && printf 'PLUGIN_INIT(%s)\n' "$mod"
+            done < ${./assets/lighttpd-modules.txt} > src/plugin-static.h
+          '';
+          buildPhase = ''
+            runHook preBuild
+            make -C src parsers versionstamp
+            make -C src -j$NIX_BUILD_CORES lighttpd
+            runHook postBuild
+          '';
+          doCheck = false;
+          installPhase = ''
+            runHook preInstall
+            install -Dm755 src/lighttpd $out/bin/lighttpd
+            install -Dm644 COPYING $out/share/licenses/lighttpd/COPYING
+            runHook postInstall
+          '';
+        });
+
+        proftpdArm = crossStatic.stdenv.mkDerivation {
+          pname = "pbjb-proftpd";
+          version = pkgs.proftpd.version;
+          src = pkgs.proftpd.src;
+          patches = pkgs.proftpd.patches;
+          buildInputs = [ crossStatic.zlib ];
+          configureFlags = [
+            "--sysconfdir=/mnt/secure/etc"
+            "--localstatedir=/var/run"
+            "--disable-auth-pam"
+            "--disable-cap"
+            "--disable-dso"
+            "--disable-nls"
+            "--disable-ident"
+            "--disable-curses"
+            "--disable-ncurses"
+            "--enable-static"
+            "--disable-shared"
+            "ac_cv_func_setpgrp_void=yes"
+            "ac_cv_func_setgrent_void=yes"
+            "install_user=root"
+            "install_group=root"
+          ];
+          LDFLAGS = "-static";
+          enableParallelBuilding = true;
+          installPhase = ''
+            install -Dm755 proftpd $out/bin/proftpd
+            install -Dm644 COPYING $out/share/licenses/proftpd/COPYING
+          '';
+          meta = {
+            description = "Static ARMv7 ProFTPD for PocketBook";
+            platforms = lib.platforms.linux;
+          };
+        };
+
+        iptablesArm = crossStatic.iptables-legacy.overrideAttrs (old: {
+          configureFlags =
+            (lib.filter (
+              f: f != "--enable-shared" && f != "--enable-bpf-compiler" && f != "--enable-nfsynproxy"
+            ) (old.configureFlags or [ ]))
+            ++ [
               "--enable-static"
               "--disable-shared"
-              "LIGHTTPD_STATIC=yes"
+              "--disable-nftables"
             ];
-            CPPFLAGS = "-DLIGHTTPD_STATIC";
-            LDFLAGS = "-static";
-            preConfigure = ''
-              export PATH=$PATH:${crossStatic.pcre2.dev}/bin
-              while IFS= read -r mod; do
-                [ -n "$mod" ] && printf 'PLUGIN_INIT(%s)\n' "$mod"
-              done < ${./assets/lighttpd-modules.txt} > src/plugin-static.h
-            '';
-            buildPhase = ''
-              runHook preBuild
-              make -C src parsers versionstamp
-              make -C src -j$NIX_BUILD_CORES lighttpd
-              runHook postBuild
-            '';
-            doCheck = false;
-            installPhase = ''
-              runHook preInstall
-              install -Dm755 src/lighttpd $out/bin/lighttpd
-              install -Dm644 COPYING $out/share/licenses/lighttpd/COPYING
-              runHook postInstall
-            '';
-          });
+          buildInputs = lib.filter (p: (p.pname or "") != "libpcap") (old.buildInputs or [ ]);
+          postInstall = ''
+            mkdir -p $out/bin
+            cp $out/sbin/xtables-legacy-multi $out/bin/iptables
+          '';
+        });
 
-          proftpdArm = crossStatic.stdenv.mkDerivation {
-            pname = "pbjb-proftpd";
-            version = pkgs.proftpd.version;
-            src = pkgs.proftpd.src;
-            patches = pkgs.proftpd.patches;
-            buildInputs = [ crossStatic.zlib ];
-            configureFlags = [
-              "--sysconfdir=/mnt/secure/etc"
-              "--localstatedir=/var/run"
-              "--disable-auth-pam"
-              "--disable-cap"
-              "--disable-dso"
-              "--disable-nls"
-              "--disable-ident"
-              "--disable-curses"
-              "--disable-ncurses"
-              "--enable-static"
-              "--disable-shared"
-              "ac_cv_func_setpgrp_void=yes"
-              "ac_cv_func_setgrent_void=yes"
-              "install_user=root"
-              "install_group=root"
+        lftpArm = crossStatic.lftp.overrideAttrs (old: {
+          buildInputs = (old.buildInputs or [ ]) ++ [ crossStatic.ncurses ];
+          configureFlags =
+            (lib.filter (f: !(lib.hasPrefix "--with-readline=" f)) (old.configureFlags or [ ]))
+            ++ [
+              "--with-readline=yes"
+              "--with-readline-inc=${crossStatic.readline.dev}/include"
             ];
-            LDFLAGS = "-static";
-            enableParallelBuilding = true;
-            installPhase = ''
-              install -Dm755 proftpd $out/bin/proftpd
-              install -Dm644 COPYING $out/share/licenses/proftpd/COPYING
-            '';
-            meta = {
-              description = "Static ARMv7 ProFTPD for PocketBook";
-              platforms = lib.platforms.linux;
-            };
-          };
+          preConfigure = (old.preConfigure or "") + ''
+            configureFlagsArray+=("--with-readline-lib=-L${crossStatic.readline.out}/lib -lreadline -L${crossStatic.ncurses.out}/lib -lncursesw -ltinfo")
+          '';
+        });
 
-          iptablesArm = crossStatic.iptables-legacy.overrideAttrs (old: {
-            configureFlags =
-              (lib.filter (
-                f: f != "--enable-shared" && f != "--enable-bpf-compiler" && f != "--enable-nfsynproxy"
-              ) (old.configureFlags or [ ]))
-              ++ [
-                "--enable-static"
-                "--disable-shared"
-                "--disable-nftables"
-              ];
-            buildInputs = lib.filter (p: (p.pname or "") != "libpcap") (old.buildInputs or [ ]);
-            postInstall = ''
-              mkdir -p $out/bin
-              cp $out/sbin/xtables-legacy-multi $out/bin/iptables
-            '';
-          });
+        libtraceeventStatic = crossStatic.libtraceevent.overrideAttrs (old: {
+          postPatch = (old.postPatch or "") + ''
+            sed -i "/subdir('plugins')/d; /subdir('samples')/d" meson.build
+          '';
+          mesonFlags = (old.mesonFlags or [ ]) ++ [ "-Ddoc=false" ];
+          ninjaFlags = [ ];
+          installTargets = [ "install" ];
+          outputs = [
+            "out"
+            "dev"
+          ];
+        });
 
-            lftpArm = crossStatic.lftp.overrideAttrs (old: {
-              buildInputs = (old.buildInputs or [ ]) ++ [ crossStatic.ncurses ];
-              configureFlags =
-                (lib.filter (f: !(lib.hasPrefix "--with-readline=" f)) (old.configureFlags or [ ]))
-                ++ [
-                  "--with-readline=yes"
-                  "--with-readline-inc=${crossStatic.readline.dev}/include"
-                ];
-              preConfigure = (old.preConfigure or "") + ''
-                configureFlagsArray+=("--with-readline-lib=-L${crossStatic.readline.out}/lib -lreadline -L${crossStatic.ncurses.out}/lib -lncursesw -ltinfo")
-              '';
-            });
-
-            libtraceeventStatic = crossStatic.libtraceevent.overrideAttrs (old: {
-              postPatch = (old.postPatch or "") + ''
-                sed -i "/subdir('plugins')/d; /subdir('samples')/d" meson.build
-              '';
+        libtracefsStatic =
+          (crossStatic.libtracefs.override {
+            libtraceevent = libtraceeventStatic;
+          }).overrideAttrs
+            (old: {
               mesonFlags = (old.mesonFlags or [ ]) ++ [ "-Ddoc=false" ];
               ninjaFlags = [ ];
               installTargets = [ "install" ];
@@ -336,132 +350,118 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
               ];
             });
 
-            libtracefsStatic =
-              (crossStatic.libtracefs.override {
-                libtraceevent = libtraceeventStatic;
-              }).overrideAttrs
-                (old: {
-                  mesonFlags = (old.mesonFlags or [ ]) ++ [ "-Ddoc=false" ];
-                  ninjaFlags = [ ];
-                  installTargets = [ "install" ];
-                  outputs = [
-                    "out"
-                    "dev"
-                  ];
-                });
+        powertopArm =
+          (crossStatic.powertop.override {
+            libtraceevent = libtraceeventStatic;
+            libtracefs = libtracefsStatic;
+          }).overrideAttrs
+            (_: {
+              LDFLAGS = "-static";
+            });
 
-            powertopArm =
-              (crossStatic.powertop.override {
-                libtraceevent = libtraceeventStatic;
-                libtracefs = libtracefsStatic;
-              }).overrideAttrs
-                (_: {
-                  LDFLAGS = "-static";
-                });
-
-            sambaArm = crossStatic.stdenv.mkDerivation {
-              pname = "pbjb-samba";
-              version = "3.6.25";
-              src = pkgs.fetchurl {
-                url = "https://download.samba.org/pub/samba/stable/samba-3.6.25.tar.gz";
-                hash = "sha256-jyyKfyvYmw39Io7ZF4FYUvfGJbK8CTYwSsPtY6r4N1E=";
-              };
-              nativeBuildInputs = [ pkgs.perl ];
-              patches = map (f: ./samba-patches + "/${f}") (
-                builtins.attrNames (builtins.readDir ./samba-patches)
-              );
-              preConfigure = "cd source3";
-              CFLAGS = "-std=gnu89 -fcommon -Wno-implicit-function-declaration -Wno-implicit-int -Wno-int-conversion -Wno-incompatible-pointer-types -ffunction-sections -fdata-sections";
-              LDFLAGS = "-static -Lbin -Wl,--gc-sections";
-              configureFlags = [
-                "--disable-ipv6"
-                "--localstatedir=/var/run"
-                "--sharedstatedir=/var"
-                "--prefix=/mnt/secure"
-                "--sbindir=/mnt/secure/bin"
-                "--datarootdir=/mnt/secure"
-                "--disable-avahi"
-                "--disable-cups"
-                "--disable-external-libtalloc"
-                "--disable-external-libtdb"
-                "--disable-external-libtevent"
-                "--disable-pie"
-                "--disable-relro"
-                "--enable-static"
-                "--disable-swat"
-                "--disable-shared-libs"
-                "--with-codepagedir=/mnt/secure/etc/samba"
-                "--with-configdir=/mnt/secure/etc/samba"
-                "--with-included-iniparser"
-                "--with-included-popt"
-                "--with-lockdir=/var/lock"
-                "--with-logfilebase=/var/log"
-                "--with-nmbdsocketdir=/var/nmbd"
-                "--with-piddir=/var/run"
-                "--with-privatedir=/mnt/secure/etc/samba"
-                "--with-sendfile-support"
-                "--without-acl-support"
-                "--without-cluster-support"
-                "--without-ads"
-                "--without-krb5"
-                "--without-ldap"
-                "--without-pam"
-                "--without-winbind"
-                "--without-libtdb"
-                "--without-libtalloc"
-                "--without-libnetapi"
-                "--without-libsmbclient"
-                "--without-libsmbsharemodes"
-                "--without-libtevent"
-                "--without-libaddns"
-                "--with-shared-modules=pdb_wbc_sam,idmap_nss,nss_info_template,auth_winbind,auth_wbc,auth_domain,rpc_lsarpc,rpc_samr,rpc_winreg,rpc_initshutdown,rpc_dssetup,rpc_wkssvc,rpc_svcctl,rpc_ntsvcs,rpc_netlogon,rpc_netdfs,rpc_srvsvc,rpc_spoolss,rpc_eventlog,auth_unix,auth_winbind,auth_wbc"
-                "ac_cv_lib_attr_getxattr=no"
-                "ac_cv_search_getxattr=no"
-                "ac_cv_file__proc_sys_kernel_core_pattern=yes"
-                "libreplace_cv_HAVE_C99_VSNPRINTF=yes"
-                "libreplace_cv_HAVE_GETADDRINFO=yes"
-                "libreplace_cv_HAVE_IFACE_IFCONF=yes"
-                "libreplace_cv_HAVE_IPV6=no"
-                "libreplace_cv_HAVE_IPV6_V6ONLY=no"
-                "LINUX_LFS_SUPPORT=yes"
-                "samba_cv_CC_NEGATIVE_ENUM_VALUES=yes"
-                "samba_cv_HAVE_GETTIMEOFDAY_TZ=yes"
-                "samba_cv_HAVE_IFACE_IFCONF=yes"
-                "samba_cv_HAVE_KERNEL_OPLOCKS_LINUX=yes"
-                "samba_cv_HAVE_SECURE_MKSTEMP=yes"
-                "samba_cv_HAVE_WRFILE_KEYTAB=no"
-                "samba_cv_USE_SETREUID=yes"
-                "samba_cv_USE_SETRESUID=yes"
-                "samba_cv_have_setreuid=yes"
-                "samba_cv_have_setresuid=yes"
-                "ac_cv_header_libunwind_h=no"
-                "ac_cv_header_zlib_h=no"
-                "samba_cv_zlib_1_2_3=no"
-                "ac_cv_path_PYTHON="
-                "ac_cv_path_PYTHON_CONFIG="
-              ];
-              preBuild = ''
-                patchShebangs ../pidl/pidl ../librpc/build_idl.sh script/build_idl.sh
-                PIDL_OUTPUTDIR="librpc/gen_ndr" CPP="${crossStatic.stdenv.cc.targetPrefix}gcc -E" PIDL="../pidl/pidl" \
-                  srcdir=. ../librpc/build_idl.sh --full ../librpc/idl/dcerpc.idl
-              '';
-              makeFlags = [
-                "MODULES="
-                "PICFLAG="
-                "DYNEXP="
-                "bin/libtevent.a"
-                "bin/samba_multicall"
-              ];
-              enableParallelBuilding = true;
-              installPhase = ''
-                install -Dm755 bin/samba_multicall $out/bin/smbd
-                install -Dm644 ../COPYING $out/share/licenses/samba/COPYING
-              '';
-              meta = {
-                description = "Static ARMv7 Samba 3.6.25 multicall server for PocketBook";
-                platforms = lib.platforms.linux;
-              };
-            };
+        sambaArm = crossStatic.stdenv.mkDerivation {
+          pname = "pbjb-samba";
+          version = "3.6.25";
+          src = pkgs.fetchurl {
+            url = "https://download.samba.org/pub/samba/stable/samba-3.6.25.tar.gz";
+            hash = "sha256-jyyKfyvYmw39Io7ZF4FYUvfGJbK8CTYwSsPtY6r4N1E=";
+          };
+          nativeBuildInputs = [ pkgs.perl ];
+          patches = map (f: ./samba-patches + "/${f}") (
+            builtins.attrNames (builtins.readDir ./samba-patches)
+          );
+          preConfigure = "cd source3";
+          CFLAGS = "-std=gnu89 -fcommon -Wno-implicit-function-declaration -Wno-implicit-int -Wno-int-conversion -Wno-incompatible-pointer-types -ffunction-sections -fdata-sections";
+          LDFLAGS = "-static -Lbin -Wl,--gc-sections";
+          configureFlags = [
+            "--disable-ipv6"
+            "--localstatedir=/var/run"
+            "--sharedstatedir=/var"
+            "--prefix=/mnt/secure"
+            "--sbindir=/mnt/secure/bin"
+            "--datarootdir=/mnt/secure"
+            "--disable-avahi"
+            "--disable-cups"
+            "--disable-external-libtalloc"
+            "--disable-external-libtdb"
+            "--disable-external-libtevent"
+            "--disable-pie"
+            "--disable-relro"
+            "--enable-static"
+            "--disable-swat"
+            "--disable-shared-libs"
+            "--with-codepagedir=/mnt/secure/etc/samba"
+            "--with-configdir=/mnt/secure/etc/samba"
+            "--with-included-iniparser"
+            "--with-included-popt"
+            "--with-lockdir=/var/lock"
+            "--with-logfilebase=/var/log"
+            "--with-nmbdsocketdir=/var/nmbd"
+            "--with-piddir=/var/run"
+            "--with-privatedir=/mnt/secure/etc/samba"
+            "--with-sendfile-support"
+            "--without-acl-support"
+            "--without-cluster-support"
+            "--without-ads"
+            "--without-krb5"
+            "--without-ldap"
+            "--without-pam"
+            "--without-winbind"
+            "--without-libtdb"
+            "--without-libtalloc"
+            "--without-libnetapi"
+            "--without-libsmbclient"
+            "--without-libsmbsharemodes"
+            "--without-libtevent"
+            "--without-libaddns"
+            "--with-shared-modules=pdb_wbc_sam,idmap_nss,nss_info_template,auth_winbind,auth_wbc,auth_domain,rpc_lsarpc,rpc_samr,rpc_winreg,rpc_initshutdown,rpc_dssetup,rpc_wkssvc,rpc_svcctl,rpc_ntsvcs,rpc_netlogon,rpc_netdfs,rpc_srvsvc,rpc_spoolss,rpc_eventlog,auth_unix,auth_winbind,auth_wbc"
+            "ac_cv_lib_attr_getxattr=no"
+            "ac_cv_search_getxattr=no"
+            "ac_cv_file__proc_sys_kernel_core_pattern=yes"
+            "libreplace_cv_HAVE_C99_VSNPRINTF=yes"
+            "libreplace_cv_HAVE_GETADDRINFO=yes"
+            "libreplace_cv_HAVE_IFACE_IFCONF=yes"
+            "libreplace_cv_HAVE_IPV6=no"
+            "libreplace_cv_HAVE_IPV6_V6ONLY=no"
+            "LINUX_LFS_SUPPORT=yes"
+            "samba_cv_CC_NEGATIVE_ENUM_VALUES=yes"
+            "samba_cv_HAVE_GETTIMEOFDAY_TZ=yes"
+            "samba_cv_HAVE_IFACE_IFCONF=yes"
+            "samba_cv_HAVE_KERNEL_OPLOCKS_LINUX=yes"
+            "samba_cv_HAVE_SECURE_MKSTEMP=yes"
+            "samba_cv_HAVE_WRFILE_KEYTAB=no"
+            "samba_cv_USE_SETREUID=yes"
+            "samba_cv_USE_SETRESUID=yes"
+            "samba_cv_have_setreuid=yes"
+            "samba_cv_have_setresuid=yes"
+            "ac_cv_header_libunwind_h=no"
+            "ac_cv_header_zlib_h=no"
+            "samba_cv_zlib_1_2_3=no"
+            "ac_cv_path_PYTHON="
+            "ac_cv_path_PYTHON_CONFIG="
+          ];
+          preBuild = ''
+            patchShebangs ../pidl/pidl ../librpc/build_idl.sh script/build_idl.sh
+            PIDL_OUTPUTDIR="librpc/gen_ndr" CPP="${crossStatic.stdenv.cc.targetPrefix}gcc -E" PIDL="../pidl/pidl" \
+              srcdir=. ../librpc/build_idl.sh --full ../librpc/idl/dcerpc.idl
+          '';
+          makeFlags = [
+            "MODULES="
+            "PICFLAG="
+            "DYNEXP="
+            "bin/libtevent.a"
+            "bin/samba_multicall"
+          ];
+          enableParallelBuilding = true;
+          installPhase = ''
+            install -Dm755 bin/samba_multicall $out/bin/smbd
+            install -Dm644 ../COPYING $out/share/licenses/samba/COPYING
+          '';
+          meta = {
+            description = "Static ARMv7 Samba 3.6.25 multicall server for PocketBook";
+            platforms = lib.platforms.linux;
+          };
+        };
         # Legacy MPFR 3.1.6 provides libmpfr.so.4 required by kernel.org GCC 4.9.4.
         mpfr3 = pkgs.stdenv.mkDerivation {
           pname = "mpfr";
@@ -541,39 +541,39 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
           };
         };
 
-          # Complete service tree combining preserved svc/ assets with Nix-built
-          # ARMv7 binaries and Linux 3.10.65+ modules.
-          services = pkgs.runCommand "pbjb-services" { } ''
-            mkdir -p $out
-            cp -a ${./svc}/. $out/
-            chmod -R u+w $out
-            install -Dm755 ${dropbear}/bin/dropbear $out/bin/dropbear
-            ln -sf dropbear $out/bin/dropbearkey
-            install -Dm755 ${sftpServer}/bin/sftp-server $out/bin/sftp-server
-            install -Dm755 ${rsyncArm}/bin/rsync $out/bin/rsync
-            install -Dm755 ${htopArm}/bin/htop $out/bin/htop
-            install -Dm755 ${nanoArm}/bin/nano $out/bin/nano
-            install -Dm755 ${lighttpdArm}/bin/lighttpd $out/bin/lighttpd
-            install -Dm755 ${proftpdArm}/bin/proftpd $out/bin/proftpd
-              install -Dm755 ${iptablesArm}/sbin/xtables-legacy-multi $out/bin/iptables
-              install -Dm755 ${lftpArm}/bin/lftp $out/bin/lftp
-              install -Dm755 ${powertopArm}/bin/powertop $out/bin/powertop
-              install -Dm755 ${sambaArm}/bin/smbd $out/bin/smbd
-              ${crossStatic.stdenv.cc.bintools.out}/bin/armv7l-unknown-linux-musleabihf-strip --strip-all \
-                $out/bin/dropbear \
-                $out/bin/sftp-server \
-                $out/bin/rsync \
-                $out/bin/htop \
-                $out/bin/nano \
-                $out/bin/lighttpd \
-                $out/bin/proftpd \
-                $out/bin/iptables \
-                $out/bin/lftp \
-                $out/bin/powertop \
-                $out/bin/smbd
-            mkdir -p $out/etc/mod/3.10.65+
-            cp -a ${linuxModules}/. $out/etc/mod/3.10.65+/
-          '';
+        # Complete service tree combining preserved svc/ assets with Nix-built
+        # ARMv7 binaries and Linux 3.10.65+ modules.
+        services = pkgs.runCommand "pbjb-services" { } ''
+          mkdir -p $out
+          cp -a ${./svc}/. $out/
+          chmod -R u+w $out
+          install -Dm755 ${dropbear}/bin/dropbear $out/bin/dropbear
+          ln -sf dropbear $out/bin/dropbearkey
+          install -Dm755 ${sftpServer}/bin/sftp-server $out/bin/sftp-server
+          install -Dm755 ${rsyncArm}/bin/rsync $out/bin/rsync
+          install -Dm755 ${htopArm}/bin/htop $out/bin/htop
+          install -Dm755 ${nanoArm}/bin/nano $out/bin/nano
+          install -Dm755 ${lighttpdArm}/bin/lighttpd $out/bin/lighttpd
+          install -Dm755 ${proftpdArm}/bin/proftpd $out/bin/proftpd
+            install -Dm755 ${iptablesArm}/sbin/xtables-legacy-multi $out/bin/iptables
+            install -Dm755 ${lftpArm}/bin/lftp $out/bin/lftp
+            install -Dm755 ${powertopArm}/bin/powertop $out/bin/powertop
+            install -Dm755 ${sambaArm}/bin/smbd $out/bin/smbd
+            ${crossStatic.stdenv.cc.bintools.out}/bin/armv7l-unknown-linux-musleabihf-strip --strip-all \
+              $out/bin/dropbear \
+              $out/bin/sftp-server \
+              $out/bin/rsync \
+              $out/bin/htop \
+              $out/bin/nano \
+              $out/bin/lighttpd \
+              $out/bin/proftpd \
+              $out/bin/iptables \
+              $out/bin/lftp \
+              $out/bin/powertop \
+              $out/bin/smbd
+          mkdir -p $out/etc/mod/3.10.65+
+          cp -a ${linuxModules}/. $out/etc/mod/3.10.65+/
+        '';
         bundle = pkgs.runCommand "pbjb-bundle" { } ''
           mkdir -p $out/services $out/jailbreak
           cp -a ${services}/. $out/services/
@@ -593,72 +593,72 @@ inputs.flake-parts.lib.mkFlake { inherit inputs; } (
             pkgs.binutils
           ];
         };
-          packages =
-            lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-              default = package;
-              armv7 = armPackage;
-              dropbear = dropbear;
-              sftp-server = sftpServer;
-              rsync = rsyncArm;
-              htop = htopArm;
-              nano = nanoArm;
-              lighttpd = lighttpdArm;
-              proftpd = proftpdArm;
-                iptables = iptablesArm;
-                lftp = lftpArm;
-                powertop = powertopArm;
-                samba = sambaArm;
-              }
-            // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
-              linux-modules = linuxModules;
-              services = services;
-              bundle = bundle;
-            };
-          checks =
-            lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-              host = package;
-              armv7 = armPackage;
-              dropbear =
-                pkgs.runCommand "check-dropbear"
-                  {
-                    nativeBuildInputs = [ pkgs.binutils ];
-                  }
-                  ''
-                    readelf -h ${dropbear}/bin/dropbear | grep -q 'Machine:.*ARM'
-                    ! readelf -l ${dropbear}/bin/dropbear | grep -q INTERP
-                    ! readelf -d ${dropbear}/bin/dropbear | grep -q NEEDED
-                    ${dropbearHost}/bin/dropbear -Q sig | grep -qx 'ssh-ed25519'
-                    ${dropbearHost}/bin/dropbear -h 2>&1 | grep -q -- '-H homepath'
-                    ${dropbearHost}/bin/dropbear -h 2>&1 | grep -q -- '-Y password'
-                    ln -s ${dropbearHost}/bin/dropbear dropbearkey
-                    ./dropbearkey -h 2>&1 | grep -q -- 'ed25519'
-                    touch $out
-                  '';
-              svc-bins =
-                pkgs.runCommand "check-svc-bins"
-                  {
-                    nativeBuildInputs = [ pkgs.binutils ];
-                  }
-                  ''
-                    for bin in \
-                      ${sftpServer}/bin/sftp-server \
-                      ${rsyncArm}/bin/rsync \
-                      ${htopArm}/bin/htop \
-                      ${nanoArm}/bin/nano \
-                      ${lighttpdArm}/bin/lighttpd \
-                      ${proftpdArm}/bin/proftpd \
-                        ${iptablesArm}/sbin/xtables-legacy-multi \
-                        ${lftpArm}/bin/lftp \
-                        ${powertopArm}/bin/powertop \
-                        ${sambaArm}/bin/smbd
-                    do
-                      readelf -h "$bin" | grep -q 'Machine:.*ARM'
-                      ! readelf -l "$bin" | grep -q INTERP
-                      ! readelf -d "$bin" | grep -q NEEDED
-                    done
-                    touch $out
-                  '';
-            }
+        packages =
+          lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+            default = package;
+            armv7 = armPackage;
+            dropbear = dropbear;
+            sftp-server = sftpServer;
+            rsync = rsyncArm;
+            htop = htopArm;
+            nano = nanoArm;
+            lighttpd = lighttpdArm;
+            proftpd = proftpdArm;
+            iptables = iptablesArm;
+            lftp = lftpArm;
+            powertop = powertopArm;
+            samba = sambaArm;
+          }
+          // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+            linux-modules = linuxModules;
+            services = services;
+            bundle = bundle;
+          };
+        checks =
+          lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+            host = package;
+            armv7 = armPackage;
+            dropbear =
+              pkgs.runCommand "check-dropbear"
+                {
+                  nativeBuildInputs = [ pkgs.binutils ];
+                }
+                ''
+                  readelf -h ${dropbear}/bin/dropbear | grep -q 'Machine:.*ARM'
+                  ! readelf -l ${dropbear}/bin/dropbear | grep -q INTERP
+                  ! readelf -d ${dropbear}/bin/dropbear | grep -q NEEDED
+                  ${dropbearHost}/bin/dropbear -Q sig | grep -qx 'ssh-ed25519'
+                  ${dropbearHost}/bin/dropbear -h 2>&1 | grep -q -- '-H homepath'
+                  ${dropbearHost}/bin/dropbear -h 2>&1 | grep -q -- '-Y password'
+                  ln -s ${dropbearHost}/bin/dropbear dropbearkey
+                  ./dropbearkey -h 2>&1 | grep -q -- 'ed25519'
+                  touch $out
+                '';
+            svc-bins =
+              pkgs.runCommand "check-svc-bins"
+                {
+                  nativeBuildInputs = [ pkgs.binutils ];
+                }
+                ''
+                  for bin in \
+                    ${sftpServer}/bin/sftp-server \
+                    ${rsyncArm}/bin/rsync \
+                    ${htopArm}/bin/htop \
+                    ${nanoArm}/bin/nano \
+                    ${lighttpdArm}/bin/lighttpd \
+                    ${proftpdArm}/bin/proftpd \
+                      ${iptablesArm}/sbin/xtables-legacy-multi \
+                      ${lftpArm}/bin/lftp \
+                      ${powertopArm}/bin/powertop \
+                      ${sambaArm}/bin/smbd
+                  do
+                    readelf -h "$bin" | grep -q 'Machine:.*ARM'
+                    ! readelf -l "$bin" | grep -q INTERP
+                    ! readelf -d "$bin" | grep -q NEEDED
+                  done
+                  touch $out
+                '';
+          }
           // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
             linux-modules =
               pkgs.runCommand "check-linux-modules"
